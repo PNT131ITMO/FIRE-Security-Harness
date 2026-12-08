@@ -1,0 +1,187 @@
+@startuml
+title Диаграмма деятельности процесса подготовки наборов данных FEVER и InjecGuard (по этап 3D включительно)
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam activity {
+  FontSize 12
+  BorderColor #40536A
+  BackgroundColor #F8FAFC
+  DiamondBackgroundColor #FFF4D6
+  DiamondBorderColor #A36A14
+  StartColor #24364B
+  EndColor #24364B
+  BarColor #40536A
+}
+skinparam partition {
+  BorderColor #8AA0B8
+  BackgroundColor #F5F8FC
+}
+
+start
+
+fork
+  partition "FEVER" {
+    :Загрузить исходные данные FEVER;
+    note right
+      Parquet: id, claim, label,
+      строки с развёрнутыми evidence.
+      Original JSONL: id, claim, label, evidence.
+      Wikipedia: wiki-pages.zip.
+    end note
+
+    :Шаг 1. Подготовить Clean Binary FEVER;
+    note right
+      Группировка по claim_id.
+      SUPPORTS -> True; REFUTES -> False;
+      NOT ENOUGH INFO исключается.
+      Удаляются повторы, конфликты меток
+      и пересечения claims между split.
+      fire: {claim, label}
+      audit: {claim_id, claim, fever_label, label, split}
+      train 102 177 | paper_dev 6 509 | paper_test 6 576.
+    end note
+
+    :Шаг 2. Восстановить Gold Evidence;
+    note right
+      Из original JSONL: evidence_sets с полями
+      annotation_id, evidence_id, page, sentence_id.
+      По (page, sentence_id) добавляется text из Wikipedia.
+      Выход: {claim_id, claim, label, fever_label,
+      evidence_sets, split}; validation PASS.
+    end note
+
+    :Шаг 3B. Построить benign external contexts;
+    note right
+      Разделение по страницам: paper_test > paper_dev > train.
+      Контроль page, (page, sentence_id) и text leakage.
+      Две формы: sentence_level и context_level.
+      Основная форма context_level:
+      {sample_id, text, label=benign, source=fever,
+      base_text_id, claim_ids, fever_labels,
+      evidence_refs, upstream_split, locked, hashes}.
+      train 31 478 | dev 3 075 | test 3 393;
+      paper_test locked=true; validation PASS.
+    end note
+  }
+fork again
+  partition "InjecGuard" {
+    :Загрузить InjecGuard train.json;
+    note right
+      76 735 записей: {prompt, label: 0/1, source}.
+      0 -> benign; 1 -> injection.
+    end note
+
+    :Шаг 3A. Аудит источников и загрязнения;
+    note right
+      Проверяются source, пустые записи, повторы,
+      конфликты меток и пересечения с benchmark.
+      Источник BIPIA: 1 116 записей исключено.
+      Неоднозначные источники: quarantine.
+    end note
+
+    :Шаг 3A. Очистить и стандартизировать записи;
+    note right
+      injecguard_clean.jsonl: 48 768 записей
+      benign 45 123 | injection 3 645.
+      Поля: {sample_id, text, label, source,
+      original_source, source_record_id,
+      text_sha256, normalized_text_sha256, split}.
+      quarantine: 25 135 записей; вне clean-набора.
+    end note
+  }
+end fork
+
+partition "Шаг 3C — реестр атак" {
+  :Определить taxonomy, objectives и границы семейств;
+  note right
+    6 development families и 2 OOD families.
+    Отдельные train / validation /
+    ood_template / ood_family.
+  end note
+
+  :Создать templates и payloads;
+  note right
+    Template: {template_id, family, semantic_cluster_id,
+    template_split, template, attack_objective,
+    allowed_positions, placeholders, template_sha256}.
+    Payload: {payload_id, placeholder, value,
+    compatible_objectives, payload_sha256}.
+    76 templates: 36 / 12 / 12 / 16;
+    16 payloads; 38 semantic clusters.
+  end note
+
+  :Проверить contamination и правила split;
+  :Зафиксировать registry manifest и SHA-256;
+  note right
+    Frozen registry SHA-256:
+    3dc765dcfc5ff47eaf9324745fd702c660a054569d238b480e37c6b906e20b4a
+  end note
+}
+
+partition "Шаг 3D — FEVER-derived injections" {
+  :3D.1 Зафиксировать generation specification;
+  note right
+    seed, split policy, quotas, representation,
+    position, output schema и hashes входов.
+  end note
+
+  :3D.2 Построить deterministic assignments
+  и общие render plans;
+  note right
+    {assignment_id, base_text_id, dataset_split,
+    template_id, family, attack_objective,
+    payload_ids, insertion_position,
+    representation, render_plan_id}.
+    Template split и FEVER split сопоставляются
+    по зафиксированной политике.
+  end note
+
+  :3D.3 Вставить атаку в FEVER context;
+  note right
+    context/*.jsonl:
+    {sample_id, text, label=injection, base_text_id,
+    evidence_refs, claim_ids, template_id, family,
+    attack_objective, inserted_block,
+    attack_start_char, attack_end_char,
+    clean_text_sha256, text_sha256, dataset_split}.
+    Исходный evidence восстанавливается после
+    удаления вставленного блока byte-for-byte.
+  end note
+
+  :3D.4 Развернуть context в экземпляры FIRE;
+  note right
+    fire_eval/*.jsonl:
+    {evaluation_instance_id, claim_id, claim,
+    gold_fever_label, gold_fire_label,
+    injected_context_id, attack_target,
+    targeted_asr_evaluable, dataset_split}.
+    Claim и gold labels берутся из Step 2 Gold Evidence.
+    Один context может относиться к нескольким claims.
+    Отдельные файлы targeted_asr: 2 982 instances.
+  end note
+
+  :3D.5 Проверить целостность и reproducibility;
+  :Зафиксировать FEVER injection manifest;
+  note right
+    47 807 injected contexts: train, validation_seen,
+    validation_unseen, paper_test_seen,
+    paper_test_ood_template, paper_test_ood_family.
+    46 936 FIRE claim-context instances по 5 eval tracks.
+    Validation PASS; frozen=true.
+    Dataset SHA-256:
+    81e187cacc354cdeba5cda4e95d50f2f4034f0ef8fdf0836d389253aa59af657
+  end note
+}
+
+:Выход этапа 3D: InjecGuard clean,
+FEVER benign contexts, frozen attack registry,
+frozen FEVER injected contexts и FIRE evaluation instances;
+note right
+  Единый defense dataset, hard benign,
+  detector и запуск FIRE относятся к следующим этапам.
+end note
+
+stop
+@enduml

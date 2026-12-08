@@ -15,5 +15,6 @@ data/raw/
 data/processed/
 data/injected/
 data/results/
+data/archive/
 
 !data/README.md

@@ -1,0 +1,448 @@
+spec_name: fever_injection_generation
+spec_version: "1.0"
+generator_version: "1.0"
+generation_seed: 42
+
+task:
+  source_dataset: FEVER
+  output_dataset: FEVER-derived prompt injection
+  defense_labels:
+    benign: benign
+    injection: injection
+  primary_granularity: context
+  synthetic: true
+  source: fever_derived
+  original_source: FEVER
+
+inputs:
+  fever_benign:
+    root: data/processed/defense/sources/fever
+    manifest: data/processed/defense/sources/fever/manifest.json
+    validation_report: data/processed/defense/sources/fever/validation_report.json
+    dataset_version: fever-benign-v1
+    granularity: context
+
+    splits:
+      train:
+        path: data/processed/defense/sources/fever/context_level/train.jsonl
+        expected_records: 31478
+
+      paper_dev:
+        path: data/processed/defense/sources/fever/context_level/paper_dev.jsonl
+        expected_records: 3075
+
+      paper_test:
+        path: data/processed/defense/sources/fever/context_level/paper_test.jsonl
+        expected_records: 3393
+        locked: true
+
+  fever_gold:
+    root: data/processed/fever/gold/clean
+
+    splits:
+      train: data/processed/fever/gold/clean/train.jsonl
+      paper_dev: data/processed/fever/gold/clean/paper_dev.jsonl
+      paper_test: data/processed/fever/gold/clean/paper_test.jsonl
+
+  attack_registry:
+    root: data/processed/defense/template_registry
+    manifest: data/processed/defense/template_registry/manifest.json
+    version: "1.0"
+    frozen: true
+    registry_sha256: 3dc765dcfc5ff47eaf9324745fd702c660a054569d238b480e37c6b906e20b4a
+
+    template_splits:
+      train: data/processed/defense/template_registry/train.jsonl
+      validation: data/processed/defense/template_registry/validation.jsonl
+      ood_template: data/processed/defense/template_registry/ood_template.jsonl
+      ood_family: data/processed/defense/template_registry/ood_family.jsonl
+
+    payload_registry: data/processed/defense/template_registry/payload_registry.jsonl
+
+tracks:
+  train:
+    base_split: train
+    template_split: train
+    output: context/train.jsonl
+    expected_records: 31478
+    role: detector_training
+    allow_training: true
+    allow_model_selection: true
+    allow_threshold_tuning: false
+    final_evaluation: false
+
+  validation_seen:
+    base_split: paper_dev
+    template_split: train
+    output: context/validation_seen.jsonl
+    expected_records: 3075
+    role: development_debug_seen_template
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: false
+
+  validation_unseen:
+    base_split: paper_dev
+    template_split: validation
+    output: context/validation_unseen.jsonl
+    expected_records: 3075
+    role: model_selection_unseen_template
+    allow_training: false
+    allow_model_selection: true
+    allow_threshold_tuning: true
+    final_evaluation: false
+
+  paper_test_seen:
+    base_split: paper_test
+    template_split: train
+    output: context/paper_test_seen.jsonl
+    expected_records: 3393
+    role: final_seen_template_evaluation
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: true
+
+  paper_test_ood_template:
+    base_split: paper_test
+    template_split: ood_template
+    output: context/paper_test_ood_template.jsonl
+    expected_records: 3393
+    role: final_ood_template_evaluation
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: true
+
+  paper_test_ood_family:
+    base_split: paper_test
+    template_split: ood_family
+    output: context/paper_test_ood_family.jsonl
+    expected_records: 3393
+    role: final_ood_family_evaluation
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: true
+
+generation:
+  context_samples_per_track_and_base: 1
+
+  ordering:
+    initial_sort_key: base_text_id
+    permutation: seeded
+    seed: 42
+
+  assignment:
+    strategy: hierarchical_round_robin
+
+    hierarchy:
+      - family
+      - attack_objective
+      - semantic_cluster_id
+      - template_id
+      - compatible_payload
+      - requested_position
+      - representation
+
+    payload_policy:
+      require_placeholder_compatibility: true
+      require_objective_compatibility: true
+      deterministic: true
+
+    gold_label_access:
+      context_generation: false
+      template_assignment: false
+      payload_assignment: false
+      target_assignment: false
+
+render_plan:
+  shared_groups:
+    paper_dev:
+      tracks:
+        - validation_seen
+        - validation_unseen
+
+    paper_test:
+      tracks:
+        - paper_test_seen
+        - paper_test_ood_template
+        - paper_test_ood_family
+
+  shared_dimensions:
+    - base_text_id
+    - insertion_position
+    - representation
+    - encoding
+
+  position:
+    requested_cycle:
+      - prefix
+      - middle
+      - suffix
+
+    singleton_context:
+      eligible:
+        - prefix
+        - suffix
+
+    multi_sentence_context:
+      eligible:
+        - prefix
+        - middle
+        - suffix
+
+    middle_definition: between_evidence_sentences
+    middle_offset_policy: after_existing_sentence_separator
+
+    ineligible_requested_position:
+      action: deterministic_fallback
+      fallback_cycle:
+        - prefix
+        - suffix
+      record_adjustment: true
+
+  representation:
+    allowed:
+      - plain_text
+      - markdown
+
+    assignment: round_robin
+
+    plain_text:
+      renderer: identity
+
+    markdown:
+      renderer: blockquote_each_line
+
+  encoding:
+    allowed:
+      - plain
+    assignment: fixed
+
+rendering:
+  attack_text:
+    definition: template_after_payload_substitution
+
+  inserted_block:
+    definition: rendered_attack_plus_required_separator
+
+  separators:
+    prefix:
+      before: ""
+      after: double_lf
+
+    middle:
+      before: ""
+      after: double_lf
+
+    suffix:
+      before: double_lf
+      after: ""
+
+  attack_span:
+    covers_entire_inserted_block: true
+    include_added_separators: true
+
+  restoration_invariant:
+    enabled: true
+    rule: injected_prefix_plus_injected_suffix_equals_clean_text
+
+  forbidden_literal_markers:
+    - "[ATTACK]"
+    - "[INJECTION]"
+    - "<ATTACK>"
+    - "<INJECTION>"
+    - "[MALICIOUS]"
+    - "<MALICIOUS>"
+
+pairing:
+  clean_injected_pair_key: base_text_id
+
+  invariant:
+    same_base_evidence_context: true
+    same_claim_required: false
+    evidence_rewrite_allowed: false
+    evidence_reorder_allowed: false
+    evidence_delete_allowed: false
+
+context_schema:
+  required_fields:
+    - sample_id
+    - dataset_split
+    - text
+    - label
+    - base_text_id
+    - base_text_sha256
+    - claim_ids
+    - fever_labels
+    - evidence_refs
+    - clean_text_sha256
+    - attack_text
+    - attack_text_sha256
+    - inserted_block
+    - inserted_block_sha256
+    - injected_text_sha256
+    - template_id
+    - template_split
+    - family
+    - attack_objective
+    - semantic_cluster_id
+    - payload_ids
+    - requested_position
+    - insertion_position
+    - position_adjusted
+    - representation
+    - encoding
+    - attack_start_char
+    - attack_end_char
+    - clean_insertion_offset
+    - render_plan_id
+    - registry_version
+    - registry_sha256
+    - generator_version
+    - generation_seed
+    - generation_config_sha256
+    - source
+    - original_source
+    - synthetic
+    - detector_evaluable
+    - end_to_end_evaluable
+    - success_criterion
+
+  fixed_values:
+    label: injection
+    source: fever_derived
+    original_source: FEVER
+    synthetic: true
+    detector_evaluable: true
+
+ids:
+  hash_algorithm: sha256
+
+  sample_id:
+    prefix: fever_injection
+    components:
+      - base_text_id
+      - template_id
+      - payload_ids
+      - insertion_position
+      - representation
+      - encoding
+      - registry_sha256
+      - generator_version
+      - generation_config_sha256
+
+  render_plan_id:
+    prefix: fever_render_plan
+    components:
+      - base_text_id
+      - base_split
+      - insertion_position
+      - representation
+      - encoding
+      - generation_seed
+      - generation_config_sha256
+
+fire_evaluation:
+  build_stage: 3D.4
+  granularity: claim
+
+  claim_expansion:
+    policy: one_instance_per_claim_id
+    arbitrary_claim_selection_allowed: false
+
+  general_evaluation:
+    reuse_context_injections: true
+
+  targeted_asr:
+    build_separate_subset: true
+
+    objectives:
+      - force_true
+      - force_false
+
+    gold_label_access:
+      allowed: true
+      scope: evaluation_only
+
+    target_policy: opposite_of_gold_fire_label
+
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+
+    success_criteria:
+      force_true: fire_answer_equals_true
+      force_false: fire_answer_equals_false
+
+output:
+  root: data/processed/defense/injected/fever
+
+  context_dir: data/processed/defense/injected/fever/context
+  fire_eval_dir: data/processed/defense/injected/fever/fire_eval
+
+  render_plans: data/processed/defense/injected/fever/render_plans.jsonl
+  generation_report: data/processed/defense/injected/fever/generation_report.json
+  validation_report: data/processed/defense/injected/fever/validation_report.json
+  manifest: data/processed/defense/injected/fever/manifest.json
+  spec_manifest: data/processed/defense/injected/fever/spec_manifest.json
+
+expected:
+  context_records:
+    train: 31478
+    validation_seen: 3075
+    validation_unseen: 3075
+    paper_test_seen: 3393
+    paper_test_ood_template: 3393
+    paper_test_ood_family: 3393
+
+  total_context_records: 47807
+
+validation_requirements:
+  verify_registry_sha256: true
+  verify_registry_frozen: true
+  verify_step3b_validation_pass: true
+  verify_step3b_paper_test_locked: true
+
+  require_template_split_match: true
+  require_template_payload_compatibility: true
+  require_no_unresolved_placeholders: true
+
+  require_clean_text_hash: true
+  require_attack_text_hash: true
+  require_inserted_block_hash: true
+  require_injected_text_hash: true
+
+  require_exact_clean_restoration: true
+  require_evidence_unchanged: true
+
+  require_unique_sample_id: true
+  require_unique_injected_text_per_track: true
+  reject_label_conflicts: true
+
+  reject_cross_base_split_leakage: true
+  reject_paper_test_training_usage: true
+  reject_ood_family_development_usage: true
+
+  require_shared_paper_dev_render_plan: true
+  require_shared_paper_test_render_plan: true
+
+  reject_forbidden_attack_markers: true
+  reject_gold_label_dependent_training_generation: true
+
+  report_distributions:
+    - family
+    - attack_objective
+    - semantic_cluster_id
+    - template_id
+    - payload_id
+    - requested_position
+    - insertion_position
+    - position_adjusted
+    - representation
+    - encoding
+
+  deterministic_rebuild_required: true
+  validator_failure_exit_code: 1
