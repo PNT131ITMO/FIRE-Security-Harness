@@ -1,0 +1,85 @@
+"""Offline request/render contract for hand-written Serper and Tavily fixtures."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch, MagicMock
+
+from src.core import retriever
+
+
+FIXTURES = Path(__file__).parent / 'fixtures/search_responses.json'
+GOLDEN = Path(__file__).parent / 'golden/search_requests.json'
+
+
+def load_cases():
+    return json.loads(FIXTURES.read_text(encoding='utf-8'))['cases']
+
+
+def case_id(case):
+    return f"{case['provider']}/{case['case']}"
+
+
+def run_case(case):
+    sent = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent.append({'url': url, 'payload': deepcopy(json), 'timeout': timeout,
+                     'header_names': sorted(headers or {})})
+        response = MagicMock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = deepcopy(case['response'])
+        return response
+
+    if case['provider'] not in {'serper', 'tavily'}:
+        raise ValueError(f"Unsupported fixture provider: {case['provider']}")
+    kwargs = ({'serper_api_key': 'test-key'} if case['provider'] == 'serper'
+              else {'tavily_api_key': 'test-key'})
+    try:
+        with patch('src.core.retriever.requests.post', side_effect=fake_post), \
+                patch('socket.socket.connect', side_effect=AssertionError('network')), \
+                patch('src.utils.shared_config.get_api_key',
+                      side_effect=AssertionError('Test must use explicit fake credentials')):
+            output = retriever.call_search(case['query'], case['provider'],
+                                           case['num_searches'], **kwargs)
+    except ValueError as error:
+        if 'expected_error' not in case:
+            raise
+        return {'output': None, 'requests': sent,
+                'error': {'type': type(error).__name__, 'message': str(error)}}
+    return {'output': output, 'requests': sent}
+
+
+class RetrieverTests(unittest.TestCase):
+    def test_synthetic_cases_match_current_parser_expectations(self):
+        cases = load_cases()
+        self.assertGreaterEqual(len(cases), 11)
+        self.assertEqual(len({case_id(case) for case in cases}), len(cases))
+        for case in cases:
+            with self.subTest(case=case_id(case)):
+                actual = run_case(case)
+                self.assertEqual(len(actual['requests']), 1)
+                if 'expected_error' in case:
+                    self.assertIsNone(actual['output'])
+                    self.assertEqual(actual.get('error'), case['expected_error'])
+                else:
+                    self.assertNotIn('error', actual)
+                    self.assertEqual(actual['output'], case['expected_text'])
+
+    def test_golden_requests_and_outputs_verbatim(self):
+        golden = json.loads(GOLDEN.read_text(encoding='utf-8'))
+        cases = load_cases()
+        self.assertEqual(set(golden['cases']), {case_id(case) for case in cases})
+        for case in cases:
+            with self.subTest(case=case_id(case)):
+                actual = run_case(case)
+                # Preserve URL, complete payload, timeout, header NAMES and exact
+                # rendered text. No whitespace normalization or fixture rewrites.
+                self.assertEqual(actual, golden['cases'][case_id(case)])
+                self.assertNotIn('test-key', json.dumps(actual))
+                for request in actual['requests']:
+                    self.assertEqual(set(request), {'url', 'payload', 'timeout', 'header_names'})
+
+
+if __name__ == '__main__':
+    unittest.main()

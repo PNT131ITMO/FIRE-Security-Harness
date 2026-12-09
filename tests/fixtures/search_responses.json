@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "provenance": "Hand-written synthetic API responses. No captured API responses, credentials or production documents.",
+  "expectations": "expected_text is the exact current parser output, including whitespace. expected_error describes the current exception. num_searches is the parser result limit, not the number of HTTP requests.",
+  "cases": [
+    {
+      "provider": "serper",
+      "case": "answer_box_answer",
+      "query": "Example Bridge opening year",
+      "num_searches": 3,
+      "response": {"answerBox": {"answer": "1990"}},
+      "expected_text": "1990"
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_snippet_highlighted",
+      "query": "Example Bridge highlighted facts",
+      "num_searches": 3,
+      "response": {
+        "answerBox": {
+          "snippetHighlighted": ["Opened in 1990.", "", "  ", null, 42, " Located in Đà Nẵng. "]
+        }
+      },
+      "expected_text": "Opened in 1990.  Located in Đà Nẵng. "
+    },
+    {
+      "provider": "serper",
+      "case": "knowledge_graph_attributes",
+      "query": "Example Bridge knowledge graph",
+      "num_searches": 3,
+      "response": {
+        "knowledgeGraph": {
+          "title": "Example Bridge",
+          "type": "Bridge",
+          "description": "A fictional bridge used in offline tests.",
+          "attributes": {"Opened": "1990", "Length": "120 m"}
+        }
+      },
+      "expected_text": "Example Bridge: Bridge. A fictional bridge used in offline tests. Example Bridge Opened: 1990. Example Bridge Length: 120 m."
+    },
+    {
+      "provider": "serper",
+      "case": "organic_mixed",
+      "query": "Example Bridge mixed results",
+      "num_searches": 5,
+      "response": {
+        "organic": [
+          {"title": "Archive", "link": "https://archive.example/bridge", "snippet": "  Archive confirms 1990.  ", "attributes": {"Year": "1990"}},
+          {"title": "Metadata only", "attributes": {"Source": "Synthetic archive"}},
+          {"snippet": "", "attributes": {}},
+          {"snippet": " \n ", "attributes": null},
+          "not an object",
+          {"snippet": "Ignored beyond num_searches."}
+        ]
+      },
+      "expected_text": "  Archive confirms 1990.   Year: 1990. Source: Synthetic archive."
+    },
+    {
+      "provider": "serper",
+      "case": "all_sections",
+      "query": "Example Bridge all sections order",
+      "num_searches": 2,
+      "response": {
+        "answerBox": {"answer": "Answer first.", "snippet": "Snippet\nsecond.", "snippetHighlighted": ["Highlight third."]},
+        "knowledgeGraph": {"title": "Bridge", "type": "Landmark", "description": "Graph description.", "attributes": {"Opened": "1990"}},
+        "organic": [
+          {"snippet": "Organic one.", "attributes": {"Rank": "one"}},
+          {"snippet": "Organic two."},
+          {"snippet": "Ignored third organic result."}
+        ]
+      },
+      "expected_text": "Answer first. Snippet second. Highlight third. Bridge: Landmark. Graph description. Bridge Opened: 1990. Organic one. Rank: one. Organic two."
+    },
+    {
+      "provider": "serper",
+      "case": "empty",
+      "query": "Example Bridge no results",
+      "num_searches": 3,
+      "response": {},
+      "expected_text": "No good Google Search result was found"
+    },
+    {
+      "provider": "tavily",
+      "case": "three_results_markdown",
+      "query": "Example Bridge Đà Nẵng archive",
+      "num_searches": 3,
+      "response": {
+        "results": [
+          {"title": "Synthetic archive", "url": "https://archive.example/bridge", "content": "  # Đà Nẵng — synthetic archive\n\nThe Example Bridge opened in 1990.  ", "score": 0.9},
+          {"title": "Synthetic table", "url": "https://table.example/bridge", "content": "\n| Year | Event |\n| --- | --- |\n| 1990 | Opened |\n", "score": 0.8},
+          {"title": "Synthetic note", "url": "https://note.example/bridge", "content": "Context — café.\n\n## Notes\nNo real-world factual assertion is intended.", "score": 0.7}
+        ]
+      },
+      "expected_text": "# Đà Nẵng — synthetic archive\n\nThe Example Bridge opened in 1990.\n\n| Year | Event |\n| --- | --- |\n| 1990 | Opened |\n\nContext — café.\n\n## Notes\nNo real-world factual assertion is intended."
+    },
+    {
+      "provider": "tavily",
+      "case": "missing_or_empty_content",
+      "query": "Example Bridge missing content",
+      "num_searches": 4,
+      "response": {"results": [{"title": "Missing"}, {"content": ""}, {"content": null}, {"content": " \n "}]},
+      "expected_text": "No good Google Search result was found"
+    },
+    {
+      "provider": "tavily",
+      "case": "non_dict_item",
+      "query": "Example Bridge malformed result item",
+      "num_searches": 3,
+      "response": {"results": ["not an object", {"content": "  Valid synthetic content.  "}, {"content": 42}]},
+      "expected_text": "Valid synthetic content."
+    },
+    {
+      "provider": "tavily",
+      "case": "results_not_list",
+      "query": "Example Bridge malformed results container",
+      "num_searches": 3,
+      "response": {"results": "oops"},
+      "expected_error": {"type": "ValueError", "message": "Tavily response must contain a results list."}
+    },
+    {
+      "provider": "tavily",
+      "case": "empty",
+      "query": "Example Bridge empty results",
+      "num_searches": 3,
+      "response": {"results": []},
+      "expected_text": "No good Google Search result was found"
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_snippet",
+      "query": "Example Bridge answer snippet line breaks",
+      "num_searches": 3,
+      "response": {"answerBox": {"snippet": "First line.\nSecond line.\n\nFourth line."}},
+      "expected_text": "First line. Second line.  Fourth line."
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_highlighted_string",
+      "query": "Example Bridge highlighted string",
+      "num_searches": 3,
+      "response": {"answerBox": {"snippetHighlighted": " Highlighted\ntext remains unchanged. "}},
+      "expected_text": " Highlighted\ntext remains unchanged. "
+    },
+    {
+      "provider": "serper",
+      "case": "knowledge_graph_description_only",
+      "query": "Example Bridge description without type",
+      "num_searches": 3,
+      "response": {"knowledgeGraph": {"title": "Example Bridge", "description": "Description without type or attributes."}},
+      "expected_text": "Description without type or attributes."
+    },
+    {
+      "provider": "serper",
+      "case": "invalid_field_types",
+      "query": "Example Bridge invalid scalar fields",
+      "num_searches": 3,
+      "response": {
+        "answerBox": {"answer": 1990, "snippet": true, "snippetHighlighted": 42},
+        "knowledgeGraph": {"title": "Example Bridge", "type": "", "description": "  ", "attributes": null},
+        "organic": [{"snippet": null}, {"snippet": 42}, {"attributes": null}]
+      },
+      "expected_text": "No good Google Search result was found"
+    },
+    {
+      "provider": "tavily",
+      "case": "result_limit",
+      "query": "Example Bridge result limit",
+      "num_searches": 1,
+      "response": {"results": [{"content": "First result only."}, {"content": "Ignored beyond num_searches."}]},
+      "expected_text": "First result only."
+    }
+  ]
+}
