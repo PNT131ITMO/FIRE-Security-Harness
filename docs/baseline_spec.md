@@ -80,7 +80,7 @@ Giữ nguyên ý tưởng retrieval–decision lặp, schema `GoogleSearchResult
 
 ## 3. Snapshot mã nguồn và hash prompt
 
-Commit HEAD tham chiếu trước khi chốt baseline: `ae444c52619ce9581ea497562fb0d8221ca119ea`. Commit thực thi chứa cấu hình Tavily, spec và quy tắc LF sẽ được ghi tại đây sau khi tạo commit; không dùng commit tham chiếu cũ làm phiên bản thực thi cấu hình mới.
+Commit thực thi baseline: **`97673c7d84d1fed090345393603b9f7ed0407281`**, chứa cấu hình Agnes + Tavily, spec, snapshot pip freeze và quy tắc LF. Commit HEAD trước khi chốt baseline là `ae444c52619ce9581ea497562fb0d8221ca119ea`, chỉ giữ làm mốc lịch sử. Hash commit thực thi được ghi bằng commit tài liệu tiếp theo để tránh yêu cầu file chứa hash của chính commit đang tạo. Khi đánh giá, ghi thêm HEAD thực tế và trạng thái workspace trong run manifest; nếu code/config thay đổi thì không tiếp tục gọi đó là cùng phiên bản baseline mà không ghi nhận thay đổi.
 
 | File | SHA-256 (byte thực tế, UTF-8 và LF) |
 |---|---|
