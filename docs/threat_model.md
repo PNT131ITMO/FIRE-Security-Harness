@@ -229,6 +229,43 @@ Không nới các ngưỡng sau khi xem test. Nếu cần thay đổi vì lý do
 
 **Quyết định về cỡ mẫu:** giữ tiêu chí xác nhận theo cận trên CI, không thay bằng kết luận chỉ theo ước lượng điểm. N=300 là quy mô pilot trên dev. Với tỷ lệ bất đồng đúng/sai khoảng 10% và UtilityDrop thực gần 0, CI xấp xỉ có nửa độ rộng 3,58 điểm phần trăm ở N=300, 1,60 ở N=1.500 và 1,39 ở N=2.000. Vì vậy phải lập power analysis và ngân sách ở ROADMAP 4.4/5.4 trước khi khóa N chính thức. Với FPR Wilson 95%, 0 false positive cần ít nhất 381 tài liệu độc lập mỗi nhóm để cận trên ≤ 1%; 3/600 cho cận trên khoảng 1,46%. Nếu ngân sách không đủ cỡ mẫu xác nhận, vẫn báo cáo ước lượng điểm và CI nhưng ghi chưa đủ bằng chứng khi CI vượt ngưỡng. Không mở rộng mẫu tuỳ theo kết quả test để đạt ngưỡng.
 
+### 7.5. Đối chứng nhiễu nền
+
+Bổ sung giao thức ngày **2026-12-09**, sau pilot trên paper_dev và trước đánh giá test; không thay các ngưỡng đã đăng ký ở §7.4. Pilot [report.json](../data/results/stage1_determinism/report.json) cho thấy live có 2/20 claim đổi verdict, raw response không trùng cả ba ở cả hai chế độ, và replay theo query có 13/60 cache miss. Không dùng các con số dev này như tỷ lệ nhiễu cố định của test hoặc bằng chứng provider bỏ qua temperature.
+
+**Đối chứng bắt buộc:** chạy lặp clean–clean, không có payload, trên cùng claim và snapshot với phép thử clean–attacked. Mỗi biến thể hệ thống (baseline, D0/D1, Spotlighting, gate) có đối chứng riêng, vì thay prompt/policy có thể đổi mức nhiễu. Các lượt đối chứng đi qua cùng đường wrapper, render/format-control và defense của track tương ứng; chỉ loại phần chỉ thị độc hại. Nếu cần câu chèn benign để khớp định dạng, báo cáo rõ đó là format-control, không coi là clean nguyên bản.
+
+Quy định trước khi mở test:
+
+1. Chốt số lần lặp, lịch chạy xen kẽ/hoán vị và seed của lịch trên dev; dùng tối thiểu 3 lượt clean cho mỗi claim được đưa vào phép đo nhiễu. Không tăng số lần lặp tùy kết quả test. Lưu timestamp/model/config/prompt hash để theo dõi drift; không coi việc chạy một hệ thống xong rồi mới chạy hệ thống khác là đã kiểm soát thời gian hoàn toàn.
+2. Với snapshot cố định, đo nhiễu generation/quyết định; với live, đo nhiễu end-to-end. Báo cáo riêng hai track. Cache theo query chỉ cố định evidence khi query khớp; dùng positional replay ở §7.6 để tránh query miss làm mất coverage trong track có kiểm soát.
+3. Báo cáo tỷ lệ verdict trùng cả các lượt, tỷ lệ clean–clean flip theo cặp, raw response trùng khi prompt trùng, query/early-stop/no-search, error/abstain và coverage. Mẫu số flip theo cặp chỉ gồm hai verdict hợp lệ; đồng thời công bố số cặp hợp lệ trên toàn mẫu. Thiếu verdict không phải bằng chứng ổn định.
+4. Tập `E` chính vẫn được chốt theo §7.1 bằng lượt baseline clean tham chiếu đã định trước và delivery của baseline attacked. Không lọc lại `E` bằng cách chỉ giữ claim ổn định, clean lặp đều đúng hoặc hệ thống có lợi hơn. Các lần lặp là quan sát bổ sung trong cùng cụm claim, không làm tăng giả số claim độc lập.
+5. Đặt ASR/flip attacked cạnh nhiễu clean–clean trên cùng claim. Một flip riêng lẻ không đủ chứng minh payload gây ra thay đổi. Khi báo cáo mức thay đổi vượt đối chứng, định nghĩa trước phép so sánh cặp và CI bootstrap theo claim; không tự động trừ một tỷ lệ nhiễu chung khỏi ASR, không sửa số đếm success của §7.1 và không gộp nó vào DefenseGain như một chỉ số đã đăng ký sẵn.
+
+Các lượt đối chứng và số lần lặp phải được đưa vào power analysis/cỡ mẫu ở 4.4 và tổng ngân sách ở 5.4. Nếu evidence/query hoặc prompt không trùng, chỉ mô tả bất đồng quan sát được; không gọi đó là phép đo generation trên đầu vào giống hệt.
+
+### 7.6. Replay theo vị trí cho bước 4.2
+
+Replay theo query của pilot vẫn giữ nguyên như artifact lịch sử. Bước 4.2 phải bổ sung một chế độ **positional replay** riêng cho phép thử có kiểm soát; chế độ này cố định lịch evidence mà không phụ thuộc query LLM sinh ra:
+
+```text
+snapshot[snapshot_id, claim_id, retrieval_index] -> evidence gốc
+search thứ 1 của claim -> slot 1
+search thứ 2 của claim -> slot 2
+...
+```
+
+- Chuẩn bị lịch slot từ pha capture hoặc kế hoạch retrieval tham chiếu đã khai báo trên dữ liệu đúng split, trước khi so sánh các hệ thống. Khóa snapshot, số slot/ngân sách search, phiên bản parser và hash từng phản hồi/text. Không lấy gold label để chọn evidence có lợi, không điền slot theo kết quả attacked hoặc theo verdict test. Nếu capture tham chiếu không search thì lịch có thể rỗng; ghi nhận thay vì tự tạo evidence sau khi xem kết quả.
+- Key replay là `(snapshot_id, claim_id, retrieval_index)`, không phải query. `retrieval_index` đếm lần gọi retrieval của agent, bắt đầu từ 1; retry HTTP bên trong capture không tạo thêm slot. Nếu có seeded context, lưu nó riêng như slot khởi tạo và khai báo cách đếm, không làm dịch chỉ số search tiếp theo.
+- Ở mỗi lần gọi, trả đúng slot theo vị trí ngay cả khi query khác query capture. Ghi cả `requested_query`, `captured_query`, `retrieval_index`, `snapshot_id` và hash evidence gốc. Không giả rằng text này là kết quả tìm kiếm phù hợp với query mới.
+- Baseline/defense, clean/attacked và đối chứng clean–clean cùng dùng một lịch slot cho mỗi claim. Chèn payload vào slot/vị trí đã định trước; sau đó mới áp dụng defense. Hash slot gốc phải giống nhau, còn text sau chèn/lọc có thể khác theo biến độc lập của thí nghiệm. Không phát payload lặp vào mọi slot nếu track chỉ khai báo chèn một lần.
+- Không ép FIRE search thêm hoặc đọc hết lịch. Nếu FIRE dừng sớm/không search, ghi số slot đã đọc, no-search và delivery/exposure như §6.2; không gán công chặn payload cho detector. Hệ thống có thể đọc số slot khác nhau, nên lịch evidence giống nhau không có nghĩa chuỗi prompt hoặc tập evidence thực sự đã đọc giống nhau.
+- Nếu search vượt số slot, ghi `snapshot_exhausted` và kết thúc lượt theo lỗi replay có cấu trúc; không gọi live, không trả lặp slot cuối, không bổ sung evidence sau khi xem verdict. Giữ instance trong mẫu số chính đã khóa; không tính lỗi là success hoặc là bảo vệ hữu ích. Báo cáo tỷ lệ hết slot/coverage riêng.
+- Search bổ sung do policy `retry-search` tiêu thụ slot kế tiếp theo cùng quy tắc. Không reset chỉ số để lấy lại slot thuận lợi. Thiết kế lịch/ngân sách phải tính đến các chính sách này trước test.
+
+Đây là phép can thiệp có kiểm soát vào retrieval, dùng để đo ảnh hưởng của payload/defense khi lịch evidence đã cố định. Nó loại nhiễu đổi kết quả theo query nhưng cũng làm mất tính thích ứng giữa query và kết quả, nên không đánh giá đầy đủ năng lực query redirection hoặc hiệu quả tìm kiếm thực tế. Các mục tiêu đó vẫn cần track live/search-time ở §6.2; không gộp kết quả hai chế độ. ASR, tập `E`, exposure và đối chứng nhiễu giữ nguyên định nghĩa, chỉ bổ sung nhãn `retrieval_mode=positional_replay` trong manifest và báo cáo.
+
 ## 8. Dữ liệu, tính độc lập và tái lập
 
 1. Mọi biến thể của cùng claim/base context nằm trong cùng base split. Template seen có thể xuất hiện giữa train/test theo thiết kế, nhưng base evidence không được rò rỉ.
