@@ -9,7 +9,7 @@ from src.core import retriever
 
 
 FIXTURES = Path(__file__).parent / 'fixtures/search_responses.json'
-GOLDEN = Path(__file__).parent / 'golden/search_requests.json'
+GOLDEN = Path(__file__).parent / 'golden/retriever_outputs.json'
 
 
 def load_cases():
