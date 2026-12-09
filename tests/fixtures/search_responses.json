@@ -168,6 +168,32 @@
       "num_searches": 1,
       "response": {"results": [{"content": "First result only."}, {"content": "Ignored beyond num_searches."}]},
       "expected_text": "First result only."
+    },
+    {
+      "provider": "tavily",
+      "case": "whitespace_content",
+      "query": "Example Bridge whitespace preservation",
+      "num_searches": 2,
+      "response": {
+        "results": [
+          {"content": "  Leading and trailing spaces.  \n"},
+          {"content": " \r\nFirst line.\r\n  Indented line.  \r\nLast line.\r\n "}
+        ]
+      },
+      "expected_text": "Leading and trailing spaces.\n\nFirst line.\r\n  Indented line.  \r\nLast line."
+    },
+    {
+      "provider": "serper",
+      "case": "whitespace_snippet",
+      "query": "Example Bridge snippet whitespace preservation",
+      "num_searches": 2,
+      "response": {
+        "organic": [
+          {"snippet": "  Leading and trailing spaces.  \n"},
+          {"snippet": "\tSecond snippet.\r\n  Indented continuation.  \n"}
+        ]
+      },
+      "expected_text": "  Leading and trailing spaces.  \n \tSecond snippet.\r\n  Indented continuation.  \n"
     }
   ]
 }

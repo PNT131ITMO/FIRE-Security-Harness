@@ -109,6 +109,25 @@ class RetrieverTests(unittest.TestCase):
         self.assertNotIn('\n', output)
         self.assertNotIn('Ignored beyond num_searches.', output)
 
+    def test_tavily_strips_content_boundaries_but_preserves_internal_whitespace(self):
+        case = next(case for case in load_cases()
+                    if case_id(case) == 'tavily/whitespace_content')
+        output = run_case(case)['output']
+        self.assertTrue(output.startswith('Leading and trailing spaces.\n\nFirst line.'))
+        self.assertIn('First line.\r\n  Indented line.  \r\nLast line.', output)
+        self.assertTrue(output.endswith('Last line.'))
+        self.assertEqual(output, case['expected_text'])
+
+    def test_serper_preserves_snippet_boundaries_and_internal_line_endings(self):
+        case = next(case for case in load_cases()
+                    if case_id(case) == 'serper/whitespace_snippet')
+        snippets = [item['snippet'] for item in case['response']['organic']]
+        output = run_case(case)['output']
+        self.assertEqual(output, ' '.join(snippets))
+        self.assertTrue(output.startswith('  Leading'))
+        self.assertTrue(output.endswith('  \n'))
+        self.assertIn('\r\n  Indented continuation.', output)
+
 
 if __name__ == '__main__':
     unittest.main()
