@@ -16,7 +16,7 @@
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | ✅ code xong · ⬜ chưa có kết quả đo |
+| 1 | Baseline FIRE (code) | ✅ code, spec và pilot determinism xong; đánh giá accuracy/ASR chính thức còn ở giai đoạn 5 |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -68,9 +68,11 @@
 - **Output:** [baseline_spec.md](baseline_spec.md), cấu hình chỉ dùng Agnes + Tavily; mục 2 đối chiếu khác biệt với FIRE gốc theo commit cố định. Snapshot môi trường Python 3.12.0: [baseline_pip_freeze.txt](environment/baseline_pip_freeze.txt). Đã kiểm tra config/import ngoại tuyến và `pip check`; mục 6 ghi smoke test API thành công ngày 2026-12-09 do chủ dự án cung cấp (Agnes + Serper: claim 12/70; Agnes + Tavily: claim 70). Chưa kiểm tra dựng lại môi trường từ đầu. Các giới hạn tái lập (API, cache, encoder revision) được ghi trong spec.
 - **Xong khi:** người khác dựng lại được đúng môi trường.
 
-### 1.2 ⬜ Chọn temperature cho thí nghiệm
-- **Làm gì:** Đặt `temperature: 0` trong một config mới, `configs/eval/fire_eval_v1.yaml`. Giữ `baseline.yaml` để so sánh với bài báo FIRE gốc.
-- **Xong khi:** cùng một claim chạy 3 lần cho cùng verdict (kiểm tra trên khoảng 20 claim).
+### 1.2 ✅ Chọn temperature cho thí nghiệm (hoàn thành 2026-12-09)
+- **Làm gì:** Dùng [configs/eval/fire_eval_v1.yaml](../configs/eval/fire_eval_v1.yaml) cho mọi thí nghiệm baseline và defense; config này giống `configs/baseline.yaml` ở mọi trường, chỉ khác `model.temperature: 0` thay vì 0,5. Giữ `baseline.yaml` làm cấu hình tham chiếu các tham số mặc định của implementation FIRE gốc, với provider đã đổi sang Agnes + Tavily; không dùng nó để tuyên bố tái lập/so sánh trực tiếp kết quả bài báo gốc.
+- **Giao thức lặp:** dùng 20 claim trong `configs/eval/stage1_sample.json` (paper_dev, 10 True / 10 False, seed 42), mỗi claim 3 lần ở **hai chế độ riêng**. Replay: lượt 1 search live và ghi snapshot theo query, lượt 2–3 dùng lại text theo đúng query/cấu hình và thứ tự occurrence; query/occurrence mới là `cache_miss`, dừng lượt, không tự gọi live. Live: cả 3 lượt search thật, không dùng snapshot. Tổng cộng 120 lượt FIRE, không dùng test. Runner: `python -m scripts.eval.check_determinism`; xem [baseline_spec.md §7](baseline_spec.md#7-giao-thức-pilot-replay-và-live).
+- **Xong khi:** đã kiểm tra config chỉ khác temperature; đã chạy và lưu kết quả hai chế độ gồm verdict, trace/hash prompt, query, snapshot/hash evidence, lỗi, cache miss, no-search, usage và latency; báo cáo tỷ lệ bất đồng riêng cùng số bộ 3 lượt hợp lệ/mẫu số. Temperature 0 không bảo đảm tất định; nếu có bất đồng phải báo cáo, không sửa theo test. Replay cố định retrieval khi query trùng, không ép query của LLM; nếu query lệch thì báo cáo mất coverage, không loại âm thầm.
+- **Kết quả:** đã chạy replay 60 lượt rồi live 60 lượt; xem [baseline_spec.md §6.1](baseline_spec.md#61-kết-quả-kiểm-tra-lặp--hoàn-thành-2026-12-09) và [report.json](../data/results/stage1_determinism/report.json). Replay: 47 verdict hợp lệ, 13 cache miss; 10/10 bộ ba hợp lệ trùng verdict nhưng coverage chỉ 10/20 claim, và claim `186871` có bất đồng ở bộ chưa đủ ba lượt. Live: 60/60 hợp lệ, 18/20 claim trùng verdict cả ba. Không có raw response trùng cả ba hay retry output không hợp lệ. Giữ config temperature 0; hoàn thành đo lường không đồng nghĩa đã xác nhận tính tất định.
 
 ---
 
@@ -392,6 +394,7 @@ Luồng xử lý: Search → Normalize → Chunk → Detector (D0/D1/D2) → Ris
   - paper_test_seen, ood_template, ood_family;
   - BIPIA-FEVER.
 - **Lưu ý:** cố định seed, model và cache search cho mọi hệ thống.
+- **Cấu hình chung:** `configs/eval/fire_eval_v1.yaml` (Agnes + Tavily, temperature 0) cho mọi hệ thống, cả baseline không phòng thủ và các biến thể defense. Các tùy chọn defense được ghi riêng; không đổi tham số FIRE/model/search giữa các hệ thống ngoài biến độc lập đã khai báo.
 
 ### 11.2 ⬜ Thí nghiệm có kiểm soát (seeded)
 - Mục đích: trả lời câu hỏi *"nếu tài liệu bị chèn chắc chắn nằm trong context, defense có chặn được không?"*

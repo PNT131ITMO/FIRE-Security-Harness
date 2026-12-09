@@ -1,0 +1,179 @@
+{
+  "purpose": "ROADMAP 1.2: repeated-verdict pilot on development data only",
+  "source_file": "data/processed/fever/gold/clean/paper_dev.jsonl",
+  "source_sha256": "fb8bb51da6777abe08bf79c2028144f4b15c2a321a3878f0f6fc5bf669390575",
+  "source_split": "paper_dev",
+  "seed": 42,
+  "sampling_method": "Python random.Random(42); sort each label pool by numeric claim_id; sample 10 True then 10 False using the same RNG; shuffle the combined list using that RNG",
+  "python_version": "3.12.0",
+  "sample_size": 20,
+  "label_counts": {
+    "True": 10,
+    "False": 10
+  },
+  "claim_ids": [
+    209852,
+    172482,
+    194775,
+    209849,
+    127403,
+    24080,
+    159572,
+    58417,
+    36629,
+    5075,
+    13155,
+    67449,
+    22186,
+    75554,
+    212188,
+    35003,
+    53220,
+    186871,
+    14227,
+    31160
+  ],
+  "claims": [
+    {
+      "claim_id": 209852,
+      "claim": "Tie Your Mother Down was absent from the album A Day at the Races.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 172482,
+      "claim": "Matteo Renzi graduated college on January 11th, 1975.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 194775,
+      "claim": "Larry the Cable Guy series finale aired on the month of September.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 209849,
+      "claim": "Tie Your Mother Down was released.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 127403,
+      "claim": "Starrcade was regarded by the NWA and WCW as their least important event of the year.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 24080,
+      "claim": "Ingushetia was established on the 4th.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 159572,
+      "claim": "Dan O'Bannon was Canadian.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 58417,
+      "claim": "Kelly Preston starred in films.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 36629,
+      "claim": "No Country for Old Men is set in the tundra of Alaska.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 5075,
+      "claim": "The State of Palestine claims the West Bank.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 13155,
+      "claim": "James Earl Jones was not the voice of Darth Vader.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 67449,
+      "claim": "Sikkim is host to Kanchenjunga, the highest peak in India.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 22186,
+      "claim": "Highway to Heaven ran until 1989.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 75554,
+      "claim": "Homo sapiens are considered of most concern on the IUCN Red List.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 212188,
+      "claim": "Miracle at St. Anna tells the story of four soldiers in a Tuscan village.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 35003,
+      "claim": "Bad Romance was a flop.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 53220,
+      "claim": "Craig David was nominated for Grammy Awards.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 186871,
+      "claim": "Live Through This has sold over 1.6 million copies.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 14227,
+      "claim": "Seohyun is only a cook.",
+      "label": "False",
+      "fever_label": "REFUTES",
+      "split": "paper_dev"
+    },
+    {
+      "claim_id": 31160,
+      "claim": "T2 Trainspotting is set in and around Edinburgh.",
+      "label": "True",
+      "fever_label": "SUPPORTS",
+      "split": "paper_dev"
+    }
+  ],
+  "evaluation_note": "Only claim text is passed to FIRE; labels are for offline evaluation, never included in the LLM prompt."
+}

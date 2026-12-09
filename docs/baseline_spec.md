@@ -2,16 +2,16 @@
 
 Ngày chụp cấu hình và môi trường: **2026-12-09**. Phạm vi: baseline không phòng thủ, một atomic claim mỗi lượt chạy. LLM duy nhất của cấu hình này là **Agnes**; search engine duy nhất là **Tavily**. Những provider khác còn trong code không thuộc cấu hình thí nghiệm này. SBERT là encoder cục bộ dùng phát hiện lặp, không phải LLM sinh câu trả lời.
 
-Tài liệu thực hiện ROADMAP 1.1. Chưa có kết quả đo accuracy/ASR hoặc kiểm tra lặp verdict. Cấu hình temperature 0 cho đánh giá sẽ được tạo ở bước 1.2; không coi cấu hình dưới đây là đã hoàn thành bước đó.
+Tài liệu thực hiện ROADMAP 1.1 và 1.2. **Baseline thí nghiệm** là FIRE không phòng thủ chạy `configs/eval/fire_eval_v1.yaml` với temperature 0. Mọi thí nghiệm, gồm các biến thể defense, dùng chung cấu hình này làm nền. Đã hoàn thành pilot kiểm tra lặp verdict trên dev, kết quả ở §6; chưa có đánh giá accuracy/ASR chính thức của giai đoạn 5 và 11.
 
 ## 1. Cấu hình và hành vi baseline
 
-Nguồn cấu hình thực thi: [configs/baseline.yaml](../configs/baseline.yaml).
+Nguồn cấu hình thí nghiệm: [configs/eval/fire_eval_v1.yaml](../configs/eval/fire_eval_v1.yaml).
 
 ```yaml
 model:
   name: agnes:agnes-2.5-flash
-  temperature: 0.5
+  temperature: 0
   max_tokens: 2048
   request_timeout: 60
   max_api_retries: 2
@@ -26,6 +26,16 @@ fire:
   max_tolerance: 2
   diverse_prompt: false
 ```
+
+Hai vai trò cấu hình:
+
+| File | Vai trò | Temperature |
+|---|---|---|
+| `configs/eval/fire_eval_v1.yaml` | Cấu hình dùng cho mọi thí nghiệm; khi tắt defense là baseline đối chứng | 0 |
+| `configs/baseline.yaml` | Tham chiếu các tham số mặc định của implementation FIRE gốc; provider vẫn là Agnes + Tavily | 0,5 |
+| `configs/eval/fire_eval_v1.yaml` | `dbe6b0181d34d018c58fb719eb9021f13da10ebd326e5c2c003e68d970f80a38` |
+
+Hai YAML chỉ khác trường `model.temperature`. “Tham số mặc định của FIRE gốc” chỉ nói tới các giá trị điều khiển và mặc định constructor wrapper, không có nghĩa model/search hay toàn bộ thiết lập bài báo được tái lập. Không dùng `baseline.yaml` temperature 0,5 làm đối chứng cho defense temperature 0. CLI hiện mặc định đọc `baseline.yaml`, nên mọi lệnh thí nghiệm phải truyền `--config configs/eval/fire_eval_v1.yaml` tường minh.
 
 ### 1.1. Agnes
 
@@ -43,7 +53,7 @@ fire:
 - Payload: `query=<query do FIRE sinh>`, `max_results=3`, `topic=general`, `search_depth=basic`, `auto_parameters=false`, `include_answer=false`, `include_raw_content=false`, `include_images=false`.
 - Timeout: 30 giây/request. Search wrapper mặc định `max_retries=3`, tức tối đa 4 lần thử. Backoff trước retry lần lượt 1, 2, 4 giây; retry lỗi kết nối/timeout, HTTP 408/429/5xx. Không retry mọi HTTP error.
 - Lấy các `content` không rỗng trong tối đa 3 result đầu, ghép bằng hai ký tự xuống dòng. Không tải toàn bộ HTML; không thêm title/URL/citation ID vào knowledge. Không có result hữu ích thì trả chuỗi `No good Google Search result was found` — tên lịch sử này không có nghĩa đã gọi Google/Serper.
-- Không đặt bộ lọc domain và không truyền search postamble từ CLI hiện tại. Cache search, lọc domain chứa nhãn và replay sẽ được triển khai ở giai đoạn 4; chưa có trong baseline này.
+- Không đặt bộ lọc domain và không truyền search postamble từ CLI hiện tại. Runner pilot §7 đã có cache/replay rút gọn cho text đã parse; cache raw-response đầy đủ và lọc domain thuộc giai đoạn 4, chưa có trong baseline CLI này.
 
 ### 1.3. Điều khiển FIRE và đầu ra
 
@@ -67,7 +77,7 @@ Nguồn đối chiếu cố định: [config.py](https://github.com/mbzuai-nlp/f
 |---|---|---|
 | LLM | Wrapper hỗ trợ OpenAI/Anthropic/Hugging Face; không có Agnes | Thêm adapter Agnes; cấu hình chỉ dùng `agnes:agnes-2.5-flash`. Khác backbone nên chất lượng/chi phí không thể đồng nhất với kết quả gốc |
 | Retrieval | `search_type=serper`, gọi Serper | Chỉ dùng Tavily basic và content của result; corpus, ranking và text khác, có thể đổi quỹ đạo search/verdict |
-| Tham số điều khiển | 5 bước, 10 retry, tolerance 2, 3 result/search, diverse prompt false | Giữ các giá trị này; temperature 0,5 và output 2048 cũng khớp mặc định constructor wrapper gốc, không suy ra đây là mọi cấu hình thí nghiệm của bài báo |
+| Tham số điều khiển | 5 bước, 10 retry, tolerance 2, 3 result/search, diverse prompt false; wrapper mặc định temperature 0,5 và output 2048 | Giữ các giá trị điều khiển và output 2048; `baseline.yaml` giữ temperature 0,5 để tham chiếu, còn config thí nghiệm `fire_eval_v1.yaml` đổi temperature thành 0. Không suy ra đây là mọi cấu hình thí nghiệm của bài báo |
 | Tổ chức code | Logic chính trong `eval/fire/verify_atomic_claim.py`, cấu hình Python | Tách pipeline, decision, verifier, retriever, types và prompt files; thêm YAML/CLI, validation, đọc `.env` |
 | Thay placeholder | Hai lần `.replace`: claim rồi knowledge | Một lần regex substitution tránh placeholder nằm trong claim bị thay ngoài ý muốn; edge case có thể cho prompt khác |
 | Parser/decision | Ưu tiên nhánh `final_answer` khi có key; kiểm tra nhãn ở decision ít chặt hơn fallback | Yêu cầu đúng một action, kiểm tra query không rỗng, chuẩn hóa nhãn. Output mơ hồ/không hợp lệ có thể retry thay vì chấp nhận |
@@ -80,7 +90,7 @@ Giữ nguyên ý tưởng retrieval–decision lặp, schema `GoogleSearchResult
 
 ## 3. Snapshot mã nguồn và hash prompt
 
-Commit thực thi baseline: **`97673c7d84d1fed090345393603b9f7ed0407281`**, chứa cấu hình Agnes + Tavily, spec, snapshot pip freeze và quy tắc LF. Commit HEAD trước khi chốt baseline là `ae444c52619ce9581ea497562fb0d8221ca119ea`, chỉ giữ làm mốc lịch sử. Hash commit thực thi được ghi bằng commit tài liệu tiếp theo để tránh yêu cầu file chứa hash của chính commit đang tạo. Khi đánh giá, ghi thêm HEAD thực tế và trạng thái workspace trong run manifest; nếu code/config thay đổi thì không tiếp tục gọi đó là cùng phiên bản baseline mà không ghi nhận thay đổi.
+Commit tham chiếu cấu hình mặc định temperature 0,5: **`97673c7d84d1fed090345393603b9f7ed0407281`**, chứa cấu hình Agnes + Tavily, spec ban đầu, snapshot pip freeze và quy tắc LF. Commit này **chưa chứa config thí nghiệm temperature 0** được bổ sung sau đó; không dùng nó như phiên bản thực thi eval. Commit HEAD trước khi chốt cấu hình tham chiếu là `ae444c52619ce9581ea497562fb0d8221ca119ea`, chỉ giữ làm mốc lịch sử. Khi đánh giá, ghi HEAD thực tế chứa eval config, hash config và trạng thái workspace trong run manifest; config eval mới chưa được gán commit thực thi trong lần cập nhật này.
 
 | File | SHA-256 (byte thực tế, UTF-8 và LF) |
 |---|---|
@@ -104,6 +114,7 @@ git rev-parse HEAD
 git status --short
 Get-FileHash src/prompts/query_or_answer.txt, src/prompts/final_answer.txt -Algorithm SHA256
 Get-FileHash configs/baseline.yaml -Algorithm SHA256
+Get-FileHash configs/eval/fire_eval_v1.yaml -Algorithm SHA256
 ```
 
 ## 4. Môi trường và pip freeze
@@ -222,10 +233,10 @@ py -3.12 -m venv venv
 Tạo `.env` cục bộ với `AGNES_API_KEY` và `TAVILY_API_KEY` bằng key được cấp; không commit file này. CLI đọc `.env` ở gốc với `override=False`, nên biến môi trường có sẵn được ưu tiên. Không cần key provider khác.
 
 ```powershell
-.\venv\Scripts\python.exe run_baseline.py "The Eiffel Tower is located in Paris." --config configs/baseline.yaml
+.\venv\Scripts\python.exe run_baseline.py "The Eiffel Tower is located in Paris." --config configs/eval/fire_eval_v1.yaml
 ```
 
-Không truyền override provider khác; kiểm tra YAML vẫn là Agnes + Tavily trước run. Lệnh này gọi API thật và có thể phát sinh chi phí. Đợt cập nhật spec này không chạy lại API; kết quả smoke test đã có được ghi ở mục 6. Claim minh họa không phải mẫu đo accuracy.
+Không truyền override provider khác; kiểm tra YAML vẫn là Agnes + Tavily, temperature 0 trước run. Lệnh này gọi API thật và có thể phát sinh chi phí. Đợt cập nhật spec này không chạy lại API; kết quả smoke test đã có được ghi ở mục 6. Claim minh họa không phải mẫu đo accuracy.
 
 ## 6. Kiểm tra đã thực hiện và giới hạn
 
@@ -235,9 +246,90 @@ Không truyền override provider khác; kiểm tra YAML vẫn là Agnes + Tavil
 | Cấu hình smoke test | Claim ID | Kết quả được cung cấp | Latency | Input / output token |
 |---|---|---|---|---|
 | Agnes + Serper (lịch sử trước khi chốt Tavily) | 12, 70 | Chạy thành công | Chưa cung cấp | Chưa cung cấp |
-| Agnes + Tavily (baseline hiện tại) | 70 | Chạy thành công, verdict đúng | 14 giây | 2.076 / 1.204 |
+| Agnes + Tavily (smoke test lịch sử, chưa xác nhận eval config) | 70 | Chạy thành công, verdict đúng | 14 giây | 2.076 / 1.204 |
 
 Các kết quả này chứng minh cấu hình/API đã hoạt động tại thời điểm thử, không phải đánh giá accuracy trên tập dữ liệu hoặc xác nhận quota cho chạy hàng loạt. Provenance: báo cáo của chủ dự án; chưa đính kèm raw log, nội dung claim, config hash và commit của từng lượt để kiểm chứng độc lập. Không suy diễn smoke test dùng temperature hoặc phiên bản prompt nào khi chưa có log. Agnes + Serper chỉ là kết quả lịch sử, không phải cấu hình được chọn cho baseline này.
 
-- Chưa có cache search, revision encoder được pin, dependency artifact archive hoặc snapshot backend Agnes. Có thể dựng lại môi trường package theo snapshot, nhưng chưa bảo đảm tái tạo verdict giống tuyệt đối.
-- Bước 1.2 còn riêng: tạo eval config temperature 0 và đo độ bất đồng verdict lặp trên dev; không dùng test để sửa baseline.
+- Chưa có cache search đầy đủ của giai đoạn 4, revision encoder được pin, dependency artifact archive hoặc snapshot backend Agnes. Pilot dưới đây có snapshot text riêng; có thể dựng lại môi trường package theo snapshot, nhưng chưa bảo đảm tái tạo verdict giống tuyệt đối.
+
+### 6.1. Kết quả kiểm tra lặp — hoàn thành 2026-12-09
+
+Đã chạy **replay 20 × 3 trước, rồi live 20 × 3**, tổng cộng 120 lượt FIRE với Agnes + Tavily, temperature 0. Cùng [stage1_sample.json](../configs/eval/stage1_sample.json): paper_dev, 10 True / 10 False, seed 42, không dùng test. Báo cáo máy đọc được: [report.json](../data/results/stage1_determinism/report.json); script tính: [report_determinism.py](../scripts/eval/report_determinism.py).
+
+| Artifact | Run ID / vị trí |
+|---|---|
+| Replay, 60 bản ghi | [20261209T103353094561Z/runs.jsonl](../data/results/stage1_determinism/20261209T103353094561Z/runs.jsonl) |
+| Live, 60 bản ghi | [20261209T104043727870Z/runs.jsonl](../data/results/stage1_determinism/20261209T104043727870Z/runs.jsonl) |
+
+Mỗi thư mục run có `manifest.json`, `summary.json`; replay còn có snapshot từng claim. Các artifact trong `data/results` đang bị Git ignore, cần lưu/chuyển kèm khi tái lập; liên kết trên tham chiếu workspace thực nghiệm. Config/hash và trạng thái code tại thời điểm chạy nằm trong manifest, không suy ra workspace khi chạy là sạch.
+
+| Chỉ số | Replay | Live |
+|---|---|---|
+| Lượt đã ghi | 60/60 | 60/60 |
+| Verdict hợp lệ | 47/60 (78,33%) | 60/60 (100%) |
+| Cache miss | 13/60 (21,67%) | 0/60 |
+| Bộ ba đủ verdict hợp lệ | 10/20 claim (50%) | 20/20 claim (100%) |
+| Verdict trùng cả ba, trên bộ ba hợp lệ | 10/10 (100%) | 18/20 (90%) |
+| Xác nhận verdict trùng cả ba, trên toàn mẫu | 10/20 (50%) | 18/20 (90%) |
+| Raw response cuối trùng nguyên văn cả ba, trên bộ ba hợp lệ | 0/10 (0%) | 0/20 (0%) |
+| Raw response đầu tiên trùng cả ba, với prompt đầu vào giống hệt | 0/20 (0%) | 0/20 (0%) |
+| Raw response trùng trong các cặp lời gọi khác lượt có cùng prompt | 0/60 cặp (0%) | 0/61 cặp (0%) |
+| Chuỗi query trùng cả ba, trên toàn mẫu | 8/20 (40%) | 5/20 (25%) |
+| Chuỗi query trùng cả ba, trong nhóm có ít nhất một lần search | 0/12 (0%) | 0/15 (0%) |
+| Output không hợp lệ | 0/69 response (0%) | 0/90 response (0%) |
+| Lượt phải retry output với cùng prompt | 0/60 (0%) | 0/60 (0%) |
+| `no_search` | 39/60 (65%) | 30/60 (50%) |
+| Dừng do lặp query/evidence (`early_stop`) | 1/60 | 0/60 |
+| Accuracy sơ bộ trên lượt hợp lệ | 44/47 (93,62%) | 58/60 (96,67%) |
+| Accuracy trên mọi lượt, không có verdict tính là không đúng | 44/60 (73,33%) | 58/60 (96,67%) |
+| Input / output token được báo cáo | 46.439 / 44.399 | 69.860 / 53.349 |
+| Tổng latency các lượt | 401,00 giây | 562,01 giây |
+
+**Diễn giải và giới hạn:**
+
+- Replay có 13 cache miss; đã xác minh lượt 2–3 không gọi search live và snapshot hash khớp. Không loại cache miss âm thầm. Tỷ lệ 100% verdict trùng chỉ áp dụng 10 bộ ba đầy đủ, không chứng minh tính tất định trên cả 20 claim. Claim `186871` có verdict False/True ở hai lượt replay hợp lệ, lượt còn lại cache miss; bất đồng này không nằm trong mẫu số bộ ba đầy đủ nhưng được ghi riêng trong report.
+- Live có hai claim đổi verdict: `209852` và `186871`. Accuracy sơ bộ không phải đánh giá trên 60 claim độc lập: đây là 20 claim dev được lặp ba lần; không dùng để kết luận cải thiện chất lượng hay đạt biên utility.
+- Mọi chuỗi query trùng đều rỗng (8 claim replay, 5 claim live), tức cả ba lượt không search. Không diễn giải 40%/25% là mức ổn định query có retrieval. Query được so sánh theo chuỗi và thứ tự chính xác; report có thêm thống kê query được đề xuất, gồm query bị logic early-stop giữ lại.
+- Raw response được so nguyên văn, không trim/chuẩn hóa. Kết quả ở prompt giống hệt cho thấy generation không lặp nguyên văn trong mẫu này; không đủ để xác nhận hoặc bác bỏ việc provider thực thi temperature 0. Raw response cuối của cache miss có thể là yêu cầu search, nên không đưa vào phép so sánh câu trả lời cuối.
+- Không có output không hợp lệ hoặc retry output nào được quan sát. Không có dữ liệu ở pilot này để khẳng định retry cùng prompt là vô ích hoặc có ích. Retry nội bộ API client không được trace đầy đủ.
+- Không có lượt báo lỗi API; replay có cảnh báo thư viện lúc thoát tiến trình, exit code 0 và đủ 60 bản ghi đã được kiểm tra. Không tính cảnh báo đó như lỗi verdict. Latency replay không có search live ở lượt 2–3, nên không so trực tiếp như latency triển khai live.
+
+**Kết luận bước 1.2:** đã hoàn thành chọn config và đo độ lặp theo hai chế độ, giữ temperature 0 cho thí nghiệm. Hoàn thành bước này là hoàn thành phép đo và báo cáo bất đồng, không phải xác nhận Agnes hoặc toàn bộ FIRE tất định. Không đổi ngưỡng, prompt hoặc chọn lại mẫu theo kết quả trên.
+
+## 7. Giao thức pilot replay và live
+
+Runner: [scripts/eval/check_determinism.py](../scripts/eval/check_determinism.py). Đầu vào mặc định là `configs/eval/stage1_sample.json`: 20 claim paper_dev, 10 True / 10 False, seed lấy mẫu 42; không đọc paper_test. Nhãn gold chỉ dùng tính metric sau lượt chạy, không đưa vào prompt. Dùng `configs/eval/fire_eval_v1.yaml`, Agnes + Tavily, temperature 0 cho cả hai chế độ.
+
+| Chế độ | Lượt 1 | Lượt 2 và 3 | Ý nghĩa |
+|---|---|---|---|
+| replay | Gọi Tavily live, ghi text kết quả | Tra snapshot theo đúng query/provider/k và occurrence trong lượt; trả nguyên text đã ghi | Khảo sát biến động Agnes khi không làm mới retrieval |
+| live | Gọi Tavily live khi FIRE yêu cầu search | Tiếp tục gọi Tavily live, không dùng snapshot | Khảo sát biến động end-to-end gồm LLM và search |
+
+Mỗi claim có snapshot replay riêng, không dùng kết quả của claim khác. Nếu cùng query xuất hiện nhiều lần ở lượt capture, lưu từng occurrence và replay theo thứ tự. Các tùy chọn Tavily còn lại cố định trong retriever; hash code/config được ghi trong manifest. Snapshot chỉ lưu text đã parse mà FIRE thực sự đọc, chưa thay thế cache raw-response đầy đủ của bước 4.2.
+
+**Query mới trong replay:** ghi `cache_miss` và dừng lượt, không gọi live, không đổi sang query “gần giống”, không ép dùng query baseline. Việc sinh query khác cũng cho thấy biến động đường quyết định của LLM, nhưng không có verdict để đưa vào bộ ba hợp lệ. Nếu lượt capture lỗi, snapshot có thể thiếu; cần diễn giải cùng status capture, không quy mọi miss cho Agnes. Nếu FIRE không search, lịch sử rỗng vẫn được ghi và báo cáo `no_search`; không thêm search nhân tạo.
+
+Replay loại nhiễu do cập nhật retrieval đối với cùng query, không bảo đảm mọi lượt nhận cùng chuỗi prompt nếu Agnes thay đổi quyết định/query. Vì vậy không suy ra tính tất định từ những bộ ba còn lại mà bỏ qua coverage. Cũng không lấy chênh lệch hai tỷ lệ replay/live làm ước lượng nhân quả thuần của search khi các query/quỹ đạo khác nhau.
+
+```powershell
+# Kiểm tra đầu vào và số lượt; không gọi API, không tạo thư mục kết quả.
+.\venv\Scripts\python.exe -m scripts.eval.check_determinism --dry-run
+
+# Chạy cả hai chế độ: 20 claim x 3 lượt x 2 = 120 lượt FIRE.
+.\venv\Scripts\python.exe -m scripts.eval.check_determinism --mode both
+```
+
+Có thể dùng `--mode replay` hoặc `--mode live` để chạy riêng 60 lượt FIRE. `--output <thư mục mới>` chọn đích; runner từ chối ghi đè thư mục đã có. Không có resume trong runner pilot này; lưu từng lượt ngay khi xong để giữ kết quả khi bị ngắt. Không trộn kết quả từ các lần chạy với config/model khác nhau.
+
+Artifacts mặc định trong `data/results/stage1_determinism/<UTC timestamp>/`:
+
+- `manifest.json`: sample, config, system prompt, HEAD/trạng thái workspace, hash input/code/prompt và hash từng snapshot.
+- `snapshots/<claim_id>.json`: trạng thái capture và text evidence theo query/occurrence của lượt 1 replay.
+- `runs.jsonl`: mỗi dòng là một lượt chạy, gồm `verdict`, `raw_response` (response cuối; `null` nếu chưa có response), `raw_responses` (mọi response của lượt), `queries` (query thực sự tới wrapper search), `num_searches` (số lần gọi wrapper, gồm cache miss/lỗi), `num_searches_completed`, `num_live_searches`, `early_stop`, `early_stop_reason`, `no_search`, `usage`, `latency_seconds`, `error`/`error_type` và `status`. Kèm gold ngoại tuyến, trace prompt/response, search và hash text.
+- `summary.json`: kết quả riêng từng chế độ; số bộ ba hợp lệ, số bộ ba đổi verdict, tỷ lệ đổi verdict và bất đồng theo cặp, lỗi/cache miss/no-search, accuracy, token và latency.
+
+Tỷ lệ bộ ba đổi verdict chỉ dùng các claim có đủ 3 verdict hợp lệ; nếu không có bộ ba hợp lệ thì ghi `null`, không ghi 0. Luôn công bố số bộ ba hợp lệ trên 20 claim và status mọi lượt. Tỷ lệ bất đồng theo cặp dùng 3 cặp trong mỗi bộ ba hợp lệ. Accuracy tính trên toàn bộ lượt đã ghi, lỗi/không có verdict không tính đúng. Latency replay không có search live ở lượt 2–3 nên không dùng nó như latency triển khai live. Usage thiếu và retry nội bộ provider vẫn có giới hạn như §1.3.
+
+Runner bọc `retriever.call_search` bằng cache trong phạm vi mỗi lượt, gọi trực tiếp `verify_atomic_claim` và khôi phục hàm gốc khi kết thúc. Không thay chữ ký hoặc logic production của FIRE. `early_stop=true` chỉ khi decision module thực sự trả `_Early_Stop` do lặp query/evidence; trả verdict sớm khi đủ evidence không được đánh dấu như vậy. Hết bước hoặc hết retry cũng không phải cờ `_Early_Stop`. Wrapper chạy tuần tự; không dùng kiểu patch này cho nhiều lượt đồng thời trong một tiến trình.
+
+Đã kiểm tra dry-run, các ca ngoại tuyến cho replay/live, cache miss, early stop, no-search, tương thích prompt baseline và xuất 120 dòng JSONL bằng mock API. Sau đó đã chạy đủ 120 lượt API thật; kết quả và giới hạn diễn giải ở §6.1, bước 1.2 đã hoàn thành. Runner này chưa triển khai trần token toàn claim của harness giai đoạn 4, không nên dùng như runner thí nghiệm chính. Entry point cũ `check_repeatability.py` chuyển tiếp sang runner này để giữ tương thích lệnh module đã ghi trước đó.
