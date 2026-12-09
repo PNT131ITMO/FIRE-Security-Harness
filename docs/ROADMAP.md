@@ -11,12 +11,12 @@
 
 ---
 
-## Tổng quan tiến độ (cập nhật 2026-12-08)
+## Tổng quan tiến độ (cập nhật 2026-12-09)
 
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | ✅ code, spec và pilot determinism xong; đánh giá accuracy/ASR chính thức còn ở giai đoạn 5 |
+| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1 xong; 1.3.2–1.3.6 (tài liệu có cấu trúc, điểm nối, trace, ngân sách, xác nhận) chưa làm |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -55,7 +55,7 @@
 
 ---
 
-## Giai đoạn 1. Baseline FIRE (code) ✅
+## Giai đoạn 1. Baseline FIRE (code) 🔧
 
 Đã có:
 - `src/core/pipeline.py`, `decision_module.py`, `verifier.py`, `retriever.py` (Serper/Tavily), `agent.py` (nhiều nhà cung cấp LLM);
@@ -74,6 +74,62 @@
 - **Xong khi:** đã kiểm tra config chỉ khác temperature; đã chạy và lưu kết quả hai chế độ gồm verdict, trace/hash prompt, query, snapshot/hash evidence, lỗi, cache miss, no-search, usage và latency; báo cáo tỷ lệ bất đồng riêng cùng số bộ 3 lượt hợp lệ/mẫu số. Temperature 0 không bảo đảm tất định; nếu có bất đồng phải báo cáo, không sửa theo test. Replay cố định retrieval khi query trùng, không ép query của LLM; nếu query lệch thì báo cáo mất coverage, không loại âm thầm.
 - **Kết quả:** đã chạy replay 60 lượt rồi live 60 lượt; xem [baseline_spec.md §6.1](baseline_spec.md#61-kết-quả-kiểm-tra-lặp--hoàn-thành-2026-12-09) và [report.json](../data/results/stage1_determinism/report.json). Replay: 47 verdict hợp lệ, 13 cache miss; 10/10 bộ ba hợp lệ trùng verdict nhưng coverage chỉ 10/20 claim, và claim `186871` có bất đồng ở bộ chưa đủ ba lượt. Live: 60/60 hợp lệ, 18/20 claim trùng verdict cả ba. Không có raw response trùng cả ba hay retry output không hợp lệ. Giữ config temperature 0; hoàn thành đo lường không đồng nghĩa đã xác nhận tính tất định.
 - **Hệ quả cho thí nghiệm:** 1.2 đã hoàn thành đo và báo cáo, không cần chạy lại để đạt verdict giống nhau. Các bước 4.2/4.5/11 phải có đối chứng clean–clean đo nhiễu nền và track replay theo vị trí, theo [threat_model.md §7.5–7.6](threat_model.md#75-đối-chứng-nhiễu-nền). Không diễn giải mọi flip là do payload; replay theo query của pilot là kết quả lịch sử, không bảo đảm evidence cố định khi query đổi.
+
+### 1.3 🔧 Chuẩn bị FIRE làm nền cho defense layer (không đổi hành vi baseline)
+- **Vì sao cần:** FIRE hiện đúng với vai trò baseline nhưng thiếu "khung" để gắn defense, cache và replay:
+  - retriever trả về một chuỗi phẳng, mất ranh giới tài liệu, URL và rank, nên không làm được `drop-document`, trust scoring theo nguồn, chèn search-time vào đúng một result (threat model §6.2) hay positional replay (§7.6);
+  - chưa có điểm nối `initial_searches` / `search_fn`, runner 1.2 phải monkeypatch;
+  - pipeline chỉ trả response cuối, không ghi được các trường bắt buộc ở threat model §7.2 (`attack_delivered`, `attack_exposed_to_llm`, `attack_blocked`, hash prompt từng lời gọi);
+  - đã có lưới hồi quy `tests/` ở 1.3.1; trần 100.000 token ở §7.4 chưa được thực thi.
+- **Nguyên tắc:** mọi thay đổi có giá trị mặc định giữ nguyên hành vi cũ. Chuỗi text đưa cho LLM phải **giống từng byte** so với commit `7696485` (Tavily nối `\n\n`, Serper nối dấu cách). Không đổi prompt, tham số FIRE hay logic dừng.
+
+#### 1.3.1 ✅ Lưới an toàn: test hồi quy trước khi sửa (hoàn thành 2026-12-09)
+- **Làm gì:**
+  - Tạo `tests/test_pipeline.py` từ 16 ca kiểm thử offline (scripted model + fake search): trả lời ngay, search rồi trả lời, retry output hỏng, fallback `final_answer`, early stop do lặp query, lỗi search, đếm token.
+  - Thêm **golden test**: với cùng script model/search, lưu danh sách prompt gửi đi và kết quả trả về ở commit hiện tại vào `tests/golden/pipeline_prompts.json`; test so sánh nguyên văn.
+  - Chuyển `scripts/eval/test_repeatability.py` sang `tests/` (hoặc gọi chung một lệnh chạy).
+  - Lệnh chạy chuẩn: `python -m unittest discover -s tests` (không cần cài thêm thư viện); ghi vào README.
+- **Xong khi:** toàn bộ test đạt trên code chưa sửa; golden file được commit **trước** mọi thay đổi ở 1.3.2–1.3.5.
+- **Kết quả:** **30/30 test đạt** bằng `venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`: 16 ca pipeline + 1 golden test pipeline, 8 test repeatability và 5 test retriever. Hai test retriever chạy subtest trên toàn bộ **16 case JSON tổng hợp** (10 Serper, 6 Tavily) trong `tests/fixtures/search_responses.json`; ba test còn lại giải thích Markdown/Unicode, empty và cách Serper nối đoạn. Không gọi API/tải encoder, không sửa code production. Golden pipeline chụp từ commit `a3c5a1f589539dab24702e53314e81f18710e27e`; golden retriever lưu output/lỗi, URL, payload, timeout và chỉ tên header, so sánh nguyên văn và kiểm tra đủ tập case.
+- **Thử đột biến:** cả **5/5 đột biến** trong `src/core/retriever.py` đều làm test fail: Tavily nối `\n` thay `\n\n` (2 failure), Serper nối `\n` thay dấu cách (9), đổi Tavily `max_results` (6), đổi Serper `num` (10), vô hiệu nhánh `knowledgeGraph` (6). Các số failure gồm từng subtest. Hoàn tác bằng `git checkout -- src` sau mỗi lần; chạy lại đạt 30/30, `git diff --stat -- src` rỗng. Không có đột biến sống sót; chưa bắt đầu 1.3.2–1.3.5.
+- **Commit lưới an toàn:** `7adca02` chứa test/golden pipeline và hướng dẫn README; `2214462` thêm fixture và hợp đồng request/render retriever; **`0618b06` chứa golden retriever hiện tại `tests/golden/retriever_outputs.json` và script capture riêng `tests/capture_retriever_golden.py`**. Golden retriever ghi `source_commit=2214462a5e2b73f99f213c455fa959f9ef037af9`; trước capture đã xác nhận `git diff --stat 7696485 -- src` rỗng. Các golden đã commit trước thay đổi production ở 1.3.2–1.3.5; metadata hash evidence manager bổ sung và ba assert dễ đọc mới hiện còn ở workspace, chưa commit.
+
+#### 1.3.2 ⬜ Retriever trả về tài liệu có cấu trúc
+- **Làm gì:**
+  - Dùng lại `EvidenceDocument` trong `src/core/documents.py` (bổ sung trường nếu thiếu): `text`, `url`, `title`, `rank`, `provider`, `query`, `raw` (phản hồi gốc của result), `doc_id` (hash ổn định của provider + url + text).
+  - Thêm hàm `search_documents(...) -> list[EvidenceDocument]` trong `retriever.py`; `call_search` giữ nguyên chữ ký và trở thành `render_documents(search_documents(...))`.
+  - `render_documents` tái tạo đúng cách ghép hiện tại theo provider; tách riêng để defense sau này lọc danh sách tài liệu rồi mới render.
+  - `GoogleSearchResult` thêm trường tuỳ chọn `documents: list[EvidenceDocument] | None = None`; trường `result` (chuỗi) giữ nguyên, prompt vẫn dùng `result`.
+  - Chưa thêm `exclude_domains` ở bước này (thuộc 4.2), để baseline 1.1 không đổi.
+- **Xong khi:** test "render tương đương" đạt với các phản hồi Serper/Tavily mẫu lưu dạng fixture (không gọi API); golden test 1.3.1 vẫn đạt.
+
+#### 1.3.3 ⬜ Điểm nối cho seeded, cache, replay và defense
+- **Làm gì** (thay cho phần điểm nối ở 4.1):
+  - `verify_atomic_claim(..., initial_searches: list[GoogleSearchResult] | None = None, search_fn=None, observer=None, token_budget: int | None = None)`.
+  - `search_fn` có chữ ký `(query, search_type, num_searches) -> GoogleSearchResult` (có `documents`); mặc định gọi retriever như cũ. Truyền xuống `final_answer_or_next_search` thay vì gọi thẳng `retriever.call_search`.
+  - `initial_searches` được đưa vào danh sách search trước bước đầu tiên, theo đúng định dạng KNOWLEDGE hiện tại; ghi rõ cách đếm (không làm dịch `retrieval_index` của §7.6).
+  - Defense sau này là một `search_fn` bọc ngoài (lọc `documents` rồi render), không sửa lõi FIRE.
+- **Xong khi:** gọi không có tham số mới → golden test đạt; test riêng cho seeded (context xuất hiện trong prompt bước 1) và cho `search_fn` giả (không có lời gọi mạng nào).
+
+#### 1.3.4 ⬜ Trace từng bước
+- **Làm gì:**
+  - `observer` nhận sự kiện có cấu trúc: `llm_call` (stage, sha256 prompt, raw response, usage, latency, hợp lệ hay không), `search` (retrieval_index, query yêu cầu, doc_id/hash từng tài liệu, nguồn: live/cache/replay/seeded), `stop` (answer / early_stop / max_steps / fallback / budget_exceeded / error).
+  - Cung cấp `JsonlTraceObserver` ghi ra file; mặc định `observer=None` không ghi gì.
+  - Runner 1.2 chuyển sang dùng observer thay cho monkeypatch (giữ file cũ làm lịch sử nếu cần tái lập đúng pilot).
+- **Xong khi:** một lượt chạy mock sinh trace đủ để tính lại verdict, số search, no-search, early stop và tổng token mà không cần dữ liệu khác.
+
+#### 1.3.5 ⬜ Trần token và retry ở temperature 0
+- **Làm gì:**
+  - `token_budget` (mặc định `None` = như cũ). Khi vượt trần 100.000 token (§7.4), dừng có cấu trúc với `stop_reason=budget_exceeded`, verdict `None`; không tính là success hay bảo vệ hữu ích.
+  - Retry output hỏng: **không đổi** hành vi baseline. Chỉ ghi lại trong trace số lần retry và việc response có lặp lại nguyên văn hay không; pilot 1.2 chưa thấy output hỏng (0/159), nên chưa có cơ sở để sửa.
+- **Xong khi:** test mock cho trường hợp vượt trần; config eval có trường `token_budget` (đặt khi khoá cấu hình ở 5.4).
+
+#### 1.3.6 ⬜ Xác nhận baseline không đổi và ghi nhận
+- **Làm gì:**
+  - Chạy toàn bộ `tests/`.
+  - Smoke test thật 2 claim từ `configs/eval/stage1_sample.json` với `fire_eval_v1.yaml` (Agnes + Tavily), kèm trace; chỉ để xác nhận chạy được, không so verdict (FIRE không tất định, xem 1.2).
+  - Cập nhật `baseline_spec.md`: thêm mục thay đổi code sau commit thực thi baseline, khẳng định prompt/render không đổi (dẫn golden test), ghi commit mới.
+- **Xong khi:** test đạt, smoke test có trace hợp lệ, spec ghi commit 1.3. Từ đây runner mới (4.4) dùng điểm nối, không monkeypatch.
 
 ---
 
@@ -193,11 +249,9 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 
 ## Giai đoạn 4. Harness đánh giá FIRE
 
-### 4.1 ⬜ Thêm điểm nối vào FIRE
-- **Làm gì:**
-  - Thêm `initial_searches: list[GoogleSearchResult] | None = None` vào `verify_atomic_claim` (`src/core/pipeline.py`).
-  - Thêm `search_fn` vào `final_answer_or_next_search` (`src/core/decision_module.py`), mặc định là `retriever.call_search`.
-- **Xong khi:** không truyền tham số mới thì prompt sinh ra y hệt trước khi sửa (kiểm tra bằng mock model).
+### 4.1 ⬜ Điểm nối vào FIRE → chuyển sang 1.3
+- Phần điểm nối `initial_searches` / `search_fn`, tài liệu có cấu trúc, trace và test hồi quy được làm ở [1.3](#13--chuẩn-bị-fire-làm-nền-cho-defense-layer-không-đổi-hành-vi-baseline).
+- **Xong khi:** 1.3 xong. Giai đoạn 4 bắt đầu từ 4.2.
 
 ### 4.2 ⬜ Cache kết quả tìm kiếm và lọc domain chứa nhãn
 - **Làm gì:** Viết `src/core/search_cache.py`:
@@ -472,11 +526,11 @@ Tắt lần lượt từng thành phần:
 ## Phụ lục A. Thứ tự phụ thuộc
 
 ```
-0 ─► 1 ─► 2 ✅
+0 ─► 1.1 ─► 1.2 ─► 2 ✅
           └► 3.1 ─► 3.5 ─► 3.6 ─► 3.7 ─┐
              3.2 ─► 3.3 ─► 3.4 ────────┼─► 3.8 ─► 3.9 ─► 6 ─► 7 ─► (8) ─► 9 ─► 11 ─► 12 ─► 13
                                        │                                   ▲
-             4.1 ─► 4.2 ─► 4.3 ─► 4.4 ─► 4.5 ─► 5 ──────────────────────────┘
+             1.3 ─► 4.2 ─► 4.3 ─► 4.4 ─► 4.5 ─► 5 ──────────────────────────┘
              10.1, 10.2 (làm sau 3.3, phải xong trước 11)
 ```
 
