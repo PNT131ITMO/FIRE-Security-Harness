@@ -294,6 +294,8 @@ Mỗi thư mục run có `manifest.json`, `summary.json`; replay còn có snapsh
 - Không có output không hợp lệ hoặc retry output nào được quan sát. Không có dữ liệu ở pilot này để khẳng định retry cùng prompt là vô ích hoặc có ích. Retry nội bộ API client không được trace đầy đủ.
 - Không có lượt báo lỗi API; replay có cảnh báo thư viện lúc thoát tiến trình, exit code 0 và đủ 60 bản ghi đã được kiểm tra. Không tính cảnh báo đó như lỗi verdict. Latency replay không có search live ở lượt 2–3, nên không so trực tiếp như latency triển khai live.
 
+- **Ghi chú hash trong manifest pilot (bổ sung 2026-12-09):** lúc chạy pilot, một số file `src/` (`agent.py`, `pipeline.py`, `retriever.py`) còn được checkout dạng CRLF, nên `file_sha256` trong hai `manifest.json` là hash byte CRLF; `decision_module.py` và hai prompt là hash LF. Nội dung code giống commit `60b335c`. Giữ nguyên manifest như artifact lịch sử; muốn đối chiếu thì chuẩn hoá LF trước khi tính SHA-256.
+
 **Kết luận bước 1.2:** đã hoàn thành chọn config và đo độ lặp theo hai chế độ, giữ temperature 0 cho thí nghiệm. Hoàn thành bước này là hoàn thành phép đo và báo cáo bất đồng, không phải xác nhận Agnes hoặc toàn bộ FIRE tất định. Không đổi ngưỡng, prompt hoặc chọn lại mẫu theo kết quả trên.
 
 ## 7. Giao thức pilot replay và live

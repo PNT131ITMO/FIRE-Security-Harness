@@ -97,6 +97,8 @@
 
 - **Sửa thiếu case whitespace (`9e1e849`):** hai case `tavily/whitespace_content` và `serper/whitespace_snippet` kiểm tra khoảng trắng biên và CRLF nội bộ. Hai test bổ sung phân biệt Tavily vốn strip biên từng content với Serper giữ nguyên snippet. Capture lại sau khi xác nhận diff `7696485 -- src` rỗng, không đổi output/request của 16 case cũ. Ba thử đột biến bổ sung đều fail: bỏ strip biên Tavily (7 failure), strip từng dòng Tavily (3), thêm strip vào snippet Serper (6). Sau hoàn tác đạt 32/32 test, diff `src` rỗng. Chỉ thêm `.strip()` lần nữa vào đoạn Tavily vốn đã strip là phép biến đổi không đổi hành vi; không yêu cầu test fail cho phép biến đổi đó.
 
+- **Sửa hash CRLF trong golden pipeline và chuẩn hoá checkout (2026-12-09):** 43 file có thuộc tính `eol=lf` vẫn được checkout dạng CRLF do `core.autocrlf=true`; đã ghi lại từ git dạng LF và đặt `core.autocrlf=false` cho repo. `tests/golden/pipeline_prompts.json` đã đổi 5 hash CRLF sang hash LF của nội dung commit (`evidence_manager.py`, `pipeline.py`, `verifier.py`, `query_generator.py`, `text_utils.py`), không sửa `cases`. Thêm `tests/test_golden_sources.py`: kiểm tra mọi `source_file_sha256` của hai golden khớp nội dung LF tại `source_commit` và nguồn đó trùng baseline `7696485`; test đọc từ git nên vẫn hợp lệ khi production đổi ở 1.3.2+. Thử đặt lại một hash CRLF → test fail. **34/34 test đạt.** 1.3.1 hoàn thành.
+
 #### 1.3.2 ⬜ Retriever trả về tài liệu có cấu trúc
 - **Làm gì:**
   - Dùng lại `EvidenceDocument` trong `src/core/documents.py` (bổ sung trường nếu thiếu): `text`, `url`, `title`, `rank`, `provider`, `query`, `raw` (phản hồi gốc của result), `doc_id` (hash ổn định của provider + url + text).
