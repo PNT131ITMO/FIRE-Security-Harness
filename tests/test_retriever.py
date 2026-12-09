@@ -80,6 +80,35 @@ class RetrieverTests(unittest.TestCase):
                 for request in actual['requests']:
                     self.assertEqual(set(request), {'url', 'payload', 'timeout', 'header_names'})
 
+    def test_tavily_preserves_markdown_unicode_and_paragraph_breaks(self):
+        case = next(case for case in load_cases()
+                    if case_id(case) == 'tavily/three_results_markdown')
+        output = run_case(case)['output']
+        self.assertGreaterEqual(output.count('\n\n'), 2)
+        self.assertIn('# Đà Nẵng — synthetic archive', output)
+        self.assertIn('| Year | Event |\n| --- | --- |', output)
+        self.assertIn('Context — café.\n\n## Notes', output)
+
+    def test_empty_responses_use_no_result_message_for_both_providers(self):
+        cases = [case for case in load_cases() if case['case'] == 'empty']
+        self.assertEqual({case['provider'] for case in cases}, {'serper', 'tavily'})
+        for case in cases:
+            with self.subTest(provider=case['provider']):
+                self.assertEqual(run_case(case)['output'], retriever.NO_RESULT_MSG)
+
+    def test_serper_joins_segments_with_one_space_without_trimming_snippets(self):
+        case = next(case for case in load_cases()
+                    if case_id(case) == 'serper/organic_mixed')
+        output = run_case(case)['output']
+        segments = [
+            '  Archive confirms 1990.  ',  # Preserve whitespace inside the source snippet.
+            'Year: 1990.',
+            'Source: Synthetic archive.',  # Attributes survive even without a snippet.
+        ]
+        self.assertEqual(output, ' '.join(segments))
+        self.assertNotIn('\n', output)
+        self.assertNotIn('Ignored beyond num_searches.', output)
+
 
 if __name__ == '__main__':
     unittest.main()
