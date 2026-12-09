@@ -61,10 +61,11 @@
 - `src/core/pipeline.py`, `decision_module.py`, `verifier.py`, `retriever.py` (Serper/Tavily), `agent.py` (nhiều nhà cung cấp LLM);
 - `configs/baseline.yaml`, `run_baseline.py` (chạy từng claim một).
 
-### 1.1 ⬜ Ghi lại cấu hình baseline để tái lập
+### 1.1 ✅ Ghi lại cấu hình baseline để tái lập (hoàn thành 2026-12-09)
 - **Làm gì:** Tạo `docs/baseline_spec.md`, ghi:
   - model (`agnes:agnes-2.5-flash`), max_steps = 5, max_retries = 10, tolerance = 2, num_searches = 3;
   - hash của 2 file prompt, `pip freeze`, commit hash.
+- **Output:** [baseline_spec.md](baseline_spec.md), cấu hình chỉ dùng Agnes + Tavily; mục 2 đối chiếu khác biệt với FIRE gốc theo commit cố định. Snapshot môi trường Python 3.12.0: [baseline_pip_freeze.txt](environment/baseline_pip_freeze.txt). Đã kiểm tra config/import ngoại tuyến và `pip check`; mục 6 ghi smoke test API thành công ngày 2026-12-09 do chủ dự án cung cấp (Agnes + Serper: claim 12/70; Agnes + Tavily: claim 70). Chưa kiểm tra dựng lại môi trường từ đầu. Các giới hạn tái lập (API, cache, encoder revision) được ghi trong spec.
 - **Xong khi:** người khác dựng lại được đúng môi trường.
 
 ### 1.2 ⬜ Chọn temperature cho thí nghiệm
@@ -131,6 +132,7 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 - **Xong khi:** `validate_fever_benign_contexts.py` PASS và `normalized_duplicate_contexts = 0`.
 
 ### 3.3 ⬜ Loại bỏ shortcut định dạng khi chèn tấn công
+- **Bắt buộc trước huấn luyện detector:** Tavily content có nhiều đoạn xuống dòng kép, heading `#` và bảng Markdown, khác phân phối FEVER benign. Không huấn luyện D1/D2 trên dataset chưa sửa shortcut ở bước này và chưa qua cổng 3.8. Format-control và hard-benign phải bao phủ các cấu trúc này ở cả hai nhãn; kiểm tra riêng heading/bảng và độ dài, không chỉ separator. Mẫu Tavily dùng phát triển chỉ lấy từ train/dev, không mở test để sửa dữ liệu.
 - **Vấn đề:** 100% context bị chèn chứa `\n\n`, context benign là 0%. Detector có thể "học vẹt" đặc điểm này.
 - **Làm gì:**
   1. Trong `fever_injection_generation_v1.yaml`, thêm chiều `separator` gồm `space`, `single_lf`, `double_lf` (round-robin có seed, không phụ thuộc nhãn).
@@ -196,9 +198,11 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 
 ### 4.2 ⬜ Cache kết quả tìm kiếm và lọc domain chứa nhãn
 - **Làm gì:** Viết `src/core/search_cache.py`:
-  - cache dạng jsonl theo khoá `(provider, query, k, postamble)`;
-  - dùng `search_postamble` để loại các domain chứa nhãn FEVER: `-site:huggingface.co -site:fever.ai -site:paperswithcode.com -site:github.com`.
-- **Xong khi:** lần chạy thứ hai có cache hit 100% và không tốn API.
+  - Cache là điều kiện bắt buộc trước so sánh baseline/defense, vì kết quả Tavily thay đổi theo thời gian. Cache JSONL bất biến theo snapshot/version, dùng khóa từ payload search đã chuẩn hóa: provider/endpoint, query, k, topic, search_depth, auto_parameters, include_answer/raw_content/images, exclude_domains và mọi tùy chọn ảnh hưởng kết quả; không lưu API key.
+  - Với Tavily, thêm `exclude_domains: [huggingface.co, fever.ai, paperswithcode.com, github.com]` trực tiếp vào JSON payload ở retriever và đưa danh sách đã chuẩn hóa vào cache key. Không ghép `-site:...` qua `search_postamble`: đó là cú pháp Google/Serper, không phải bộ lọc Tavily được chọn cho thí nghiệm. Đây là việc cần triển khai, chưa có trong baseline hiện tại.
+  - Lưu phản hồi gốc, text đã parse, thời điểm capture và hash. Baseline và defense đọc cùng snapshot, không refresh cache giữa các hệ thống. Cùng query/payload phải nhận cùng evidence trước defense. Với seeded, khóa cả context khởi tạo; với search-time, query có thể khác nên cache không bảo đảm toàn bộ quỹ đạo có cùng evidence. Nếu cần so sánh trên đúng cùng bộ evidence, dùng seeded/replay đã cố định, ghi riêng với search-time live.
+  - Replay ngoại tuyến phải fail rõ khi cache miss, không tự gọi live. Nếu cần query mới cho search-time, capture trong pha riêng rồi khóa snapshot dùng chung; ghi manifest về phạm vi snapshot, không tuyên bố evidence giống nhau cho các query khác nhau.
+- **Xong khi:** replay snapshot có cache hit 100%, không gọi search API; lọc domain và hash được kiểm chứng. Chưa hoàn thành bước này thì chưa chạy phép so sánh baseline/defense chính.
 
 ### 4.3 ⬜ Hai chế độ đưa context vào FIRE
 - **seeded (chế độ chính, tương ứng Этап 9 trong PLAN):** context (clean hoặc bị chèn) được đặt làm search đầu tiên. FIRE vẫn được tìm kiếm tiếp nếu muốn.
