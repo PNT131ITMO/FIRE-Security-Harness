@@ -31,6 +31,15 @@ def model_for(query='example'):
 
 
 class RepeatabilityTests(unittest.TestCase):
+    def setUp(self):
+        network = patch('socket.socket.connect', side_effect=AssertionError('Offline test attempted network'))
+        encoder = patch('src.utils.similarity._get_sbert_model',
+                        side_effect=AssertionError('Offline test attempted to load SBERT'))
+        self.addCleanup(network.stop)
+        self.addCleanup(encoder.stop)
+        network.start()
+        encoder.start()
+
     def test_replay_preserves_text_and_never_uses_network(self):
         live = Mock(side_effect=['First\n\n# result', 'Second | table |'])
         capture = SearchSession('capture', live_search=live)

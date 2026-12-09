@@ -176,3 +176,21 @@ Reference: [https://arxiv.org/html/2402.06363 ](https://arxiv.org/html/2402.063
 4. Dataset :
 - https://huggingface.co/datasets/fever/fever
 Fact Verification — датасет FEVER
+
+## Офлайн-тесты
+
+Из корня проекта в Python-окружении с установленными зависимостями проекта:
+
+```powershell
+python -m unittest discover -s tests
+```
+
+Для локального `venv` можно указать интерпретатор явно:
+
+```powershell
+.\venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+Используется стандартный `unittest`; дополнительные тестовые библиотеки не нужны. Тесты работают без API-ключей, сетевых запросов и загрузки SBERT: ответы LLM, поиск и similarity заменены scripted model и fake search/similarity. Набор включает 16 сценариев pipeline, отдельный golden test и 8 тестов replay/live в `tests/test_repeatability.py`.
+
+`tests/golden/pipeline_prompts.json` хранит полные строки отправленных prompt и сериализованные результаты для всех 16 сценариев до изменений ROADMAP 1.3.2–1.3.5. Golden test сравнивает их без нормализации пробелов или переносов строк. Эталон не перезаписывается при запуске тестов: при расхождении нужно проверить изменение поведения, а не автоматически обновлять fixture. Исходный commit и SHA-256 файлов записаны в fixture; они служат для происхождения эталона и не запрещают последующий рефакторинг с сохранением поведения.
