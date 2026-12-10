@@ -1,6 +1,8 @@
 # Mô hình đe doạ: indirect prompt injection đối với FIRE
 
-Ngày lập: 2026-12-08. Phiên bản: 1.0.
+Ngày lập: 2026-12-08. Phiên bản: **1.2**, cập nhật 2026-12-10.
+
+**Lý do nâng phiên bản 1.2:** chốt semantics seeded/retrieval cho ROADMAP 1.3.3: phân biệt origin của seed và hành động search, loại seed khỏi history dùng điều khiển, giữ nguyên ngân sách vòng và chỉ số positional replay. Quyết định này ngăn seed gây dừng sớm giả khi query tiếp theo giống claim hoặc evidence seed giống kết quả search. Đây là cập nhật thiết kế thí nghiệm trước triển khai điểm nối; không thay mô hình quyền đối thủ, ngưỡng chấp nhận hoặc kết quả pilot đã ghi.
 
 Tài liệu thực hiện mục 0.1 và đặc tả mục tiêu đo của mục 0.2 trong [ROADMAP](ROADMAP.md). Thuật ngữ **threat model** trong tài liệu có nghĩa là mô hình đe doạ.
 
@@ -246,6 +248,12 @@ Quy định trước khi mở test:
 Các lượt đối chứng và số lần lặp phải được đưa vào power analysis/cỡ mẫu ở 4.4 và tổng ngân sách ở 5.4. Nếu evidence/query hoặc prompt không trùng, chỉ mô tả bất đồng quan sát được; không gọi đó là phép đo generation trên đầu vào giống hệt.
 
 ### 7.6. Replay theo vị trí cho bước 4.2
+
+**Quy tắc seed chốt ở phiên bản 1.2:** seed được gắn `origin='seeded'`, còn kết quả từ hành động search của agent có `origin='search'`. Seed có trong KNOWLEDGE của cả prompt quyết định và prompt kết luận fallback, nhưng **không tính vào query history hoặc search history dùng cho early stop và diverse_prompt, không tiêu tốn max_steps và không làm dịch retrieval_index**. Seed là dữ liệu khởi tạo, không phải một lần agent tìm kiếm. Giữ seed trong history điều khiển có thể khiến query đầu tiên giống claim bị coi là lặp, hoặc evidence seed gây dừng sớm; không chọn phương án đó vì tạo biến gây nhiễu giữa seeded và luồng retrieval thật.
+
+Chữ ký callback được chốt: `search_fn(query: str, *, search_type: str, num_searches: int, retrieval_index: int) -> GoogleSearchResult`. Decision module tính chỉ số từ số entry `origin='search'` đã có cộng 1, không dựa vào counter trong closure hoặc tổng số entry gồm seed. Mỗi claim bắt đầu search ở chỉ số 1; retry output chưa tạo search không tăng chỉ số. Context khởi tạo lưu riêng với origin seeded và không chiếm slot search; max_steps=0 vẫn cho fallback đọc seed. Quy tắc này áp dụng thống nhất cho clean, attacked và đối chứng nhiễu nền.
+
+Khi không truyền callback, giữ adapter legacy gọi `retriever.call_search` tại thời điểm chạy, `documents=None`; structured retrieval chỉ được bật tường minh qua adapter/harness. Việc chốt origin và chỉ số không tự thay đổi đường gọi baseline hoặc đưa trace/ngân sách token vào code trước các bước 1.3.4/1.3.5.
 
 Replay theo query của pilot vẫn giữ nguyên như artifact lịch sử. Bước 4.2 phải bổ sung một chế độ **positional replay** riêng cho phép thử có kiểm soát; chế độ này cố định lịch evidence mà không phụ thuộc query LLM sinh ra:
 
