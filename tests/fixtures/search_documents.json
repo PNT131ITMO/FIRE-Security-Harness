@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "provenance": "Hand-written synthetic metadata fixtures; no real API responses.",
-  "contract": "One document per contributing section/result. Serper kinds: answer_box, knowledge_graph, organic. Tavily kind: result. Synthetic sections have rank null; ranked results retain their original 1-based position. Limit results before skipping empty text. No document for a section without valid text (R2); do not renumber after skipping (R3).",
+  "contract": "One document per contributing section/result. Serper kinds: answer_box, knowledge_graph, organic. Tavily kind: tavily_result. Synthetic sections have rank null; ranked results retain their original 1-based position. Limit results before skipping empty text. No document for a section without valid text (R2); do not renumber after skipping (R3).",
   "cases": [
     {
       "provider": "serper",
@@ -75,9 +75,9 @@
         {"url": "https://archive.example/third", "title": "Third source", "score": 0.7, "content": "Third."}
       ]},
       "expected_documents": [
-        {"text": "# Đà Nẵng — first.", "url": "https://archive.example/first", "title": "First source", "rank": 1, "kind": "result"},
-        {"text": "Second.\r\n  Indented line.  \r\nLast.", "url": "https://archive.example/second", "title": "Second source", "rank": 2, "kind": "result"},
-        {"text": "Third.", "url": "https://archive.example/third", "title": "Third source", "rank": 3, "kind": "result"}
+        {"text": "# Đà Nẵng — first.", "url": "https://archive.example/first", "title": "First source", "rank": 1, "kind": "tavily_result"},
+        {"text": "Second.\r\n  Indented line.  \r\nLast.", "url": "https://archive.example/second", "title": "Second source", "rank": 2, "kind": "tavily_result"},
+        {"text": "Third.", "url": "https://archive.example/third", "title": "Third source", "rank": 3, "kind": "tavily_result"}
       ]
     },
     {
@@ -91,8 +91,8 @@
         {"url": "https://archive.example/3", "title": "Three", "score": 0.7, "content": "Third."}
       ]},
       "expected_documents": [
-        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "result"},
-        {"text": "Third.", "url": "https://archive.example/3", "title": "Three", "rank": 3, "kind": "result"}
+        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "tavily_result"},
+        {"text": "Third.", "url": "https://archive.example/3", "title": "Three", "rank": 3, "kind": "tavily_result"}
       ]
     },
     {
@@ -108,7 +108,7 @@
         {"url": "https://archive.example/5", "title": "Five", "score": 0.5, "content": "Excluded fifth."}
       ]},
       "expected_documents": [
-        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "result"}
+        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "tavily_result"}
       ]
     }
   ]
