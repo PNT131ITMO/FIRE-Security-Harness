@@ -1,9 +1,13 @@
 import dataclasses
 
+from src.core.documents import EvidenceDocument
+
 @dataclasses.dataclass()
 class GoogleSearchResult:
     query: str
     result: str
+    documents: list[EvidenceDocument] | None = None
+    origin: str = 'search'
 
 @dataclasses.dataclass()
 class FinalAnswer:

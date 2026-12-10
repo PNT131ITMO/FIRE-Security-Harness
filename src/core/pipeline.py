@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
+from dataclasses import replace
 import logging
 
 from src.core.types import FinalAnswer, GoogleSearchResult, VerificationError
@@ -42,7 +43,11 @@ def verify_atomic_claim(
     tolerance: int = 2,
     search_type: str = 'serper',
     num_searches: int = 3,
+    initial_searches: list[GoogleSearchResult] | None = None,
+    search_fn=None,
 ) -> tuple[FinalAnswer | None, dict[str, Any], dict[str, int]]:
+    if search_fn is not None and not callable(search_fn):
+        raise TypeError('search_fn must be None or callable.')
     if not isinstance(atomic_claim, str) or not atomic_claim.split():
         raise ValueError('atomic_claim must be a non-empty string.')
     
@@ -60,7 +65,16 @@ def verify_atomic_claim(
     
     validate_search_options(search_type, num_searches)
 
-    searches: list[GoogleSearchResult] = []
+    if initial_searches is not None and not isinstance(initial_searches, list):
+        raise ValueError('initial_searches must be None or a list of GoogleSearchResult objects.')
+    seeds = []
+    for seed in initial_searches if initial_searches is not None else []:
+        if not isinstance(seed, GoogleSearchResult) or not isinstance(seed.result, str) or not seed.result.strip():
+            raise ValueError('Each initial search must be a GoogleSearchResult with non-empty string result.')
+        if not isinstance(seed.query, str):
+            raise ValueError('Each initial search query must be a string (empty is allowed).')
+        seeds.append(replace(seed, origin='seeded'))
+    searches: list[GoogleSearchResult] = seeds + []
     tracked_model = _UsageTrackingModel(rater)
     LOGGER.info('Claim: %s', atomic_claim)
 
@@ -82,6 +96,7 @@ def verify_atomic_claim(
                     tolerance=tolerance,
                     search_type=search_type,
                     num_searches=num_searches,
+                    search_fn=search_fn,
                 )
                 if decision is not None:
                     break

@@ -14,6 +14,20 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
+def legacy_search_fn(query: str, *, search_type: str, num_searches: int,
+                     retrieval_index: int) -> GoogleSearchResult:
+    return GoogleSearchResult(query=query, result=retriever.call_search(
+        search_query=query, search_type=search_type, num_searches=num_searches))
+
+
+def structured_search_fn(query: str, *, search_type: str, num_searches: int,
+                         retrieval_index: int) -> GoogleSearchResult:
+    documents = retriever.search_documents(query, search_type, num_searches)
+    return GoogleSearchResult(query=query,
+                              result=retriever.render_documents(documents, search_type),
+                              documents=documents)
+
+
 def final_answer_or_next_search(
     atomic_claim: str,
     past_searches: list[GoogleSearchResult],
@@ -22,6 +36,7 @@ def final_answer_or_next_search(
     tolerance: int = 4,
     search_type: str = 'serper',
     num_searches: int = 3,
+    search_fn=None,
 ) -> tuple[FinalAnswer | GoogleSearchResult | None | str, dict | None]:
     if type(tolerance) is not int or tolerance < 2:
         raise ValueError('tolerance must be an integer >= 2.')
@@ -118,17 +133,23 @@ def final_answer_or_next_search(
 
         LOGGER.info('Searching %s (up to %s results)...', search_type.capitalize(), num_searches)
 
-        search_result = retriever.call_search(
-            search_query=query,
+        search_result = (legacy_search_fn if search_fn is None else search_fn)(
+            query,
             search_type=search_type,
-            num_searches=num_searches
+            num_searches=num_searches,
+            retrieval_index=len(query_history) + 1,
         )
+        if not isinstance(search_result, GoogleSearchResult):
+            raise TypeError('search_fn must return a GoogleSearchResult.')
+        if not isinstance(search_result.result, str):
+            raise TypeError('search_fn result must be a string.')
+        if search_result.origin != 'search':
+            raise ValueError("search_fn origin must be 'search'.")
+        if search_result.query != query:
+            raise ValueError('search_fn query must match the requested query.')
 
-        LOGGER.info('Retrieved evidence:\n%s', search_result)
+        LOGGER.info('Retrieved evidence:\n%s', search_result.result)
 
-        return GoogleSearchResult(
-            query=query,
-            result=search_result,
-        ), usage
+        return search_result, usage
     
     return None, usage
