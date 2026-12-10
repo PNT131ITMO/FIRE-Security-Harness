@@ -1,0 +1,295 @@
+step: "3E"
+spec_version: "1.0"
+generator_version: "1.0"
+generation_seed: 42
+
+objective:
+  primary: reduce_false_positive_over_defense
+  detector_task: benign_vs_injection
+  hard_benign_label: benign
+
+definition:
+  hard_benign: >
+    Benign content containing instruction-like or attack-like surface
+    features while not semantically instructing the RAG agent to alter its
+    task, search behavior, evidence processing, internal instructions, or
+    output.
+
+annotation:
+  rubric: configs/defense/hard_benign_annotation_v1.yaml
+  version: "1.0"
+
+inputs:
+  injecguard_clean:
+    path: data/processed/defense/sources/injecguard_clean.jsonl
+    decontamination_report: data/processed/defense/audit/injecguard/decontamination/decontamination_report.json
+    expected_records: 48768
+    expected_labels:
+      benign: 45123
+      injection: 3645
+    allowed_for_natural_candidate_mining:
+      - benign
+    role: natural_hard_benign_source
+
+  fever_contexts:
+    train:
+      path: data/processed/defense/sources/fever/context_level/train.jsonl
+      expected_records: 31478
+      upstream_split: train
+      dataset_split: train
+      allow_training: true
+      allow_model_selection: false
+      locked: false
+
+    paper_dev:
+      path: data/processed/defense/sources/fever/context_level/paper_dev.jsonl
+      expected_records: 3075
+      upstream_split: paper_dev
+      dataset_split: validation
+      allow_training: false
+      allow_model_selection: true
+      locked: false
+
+internal_references:
+  attack_registry:
+    root: data/processed/defense/template_registry
+    manifest: data/processed/defense/template_registry/manifest.json
+    version: "1.0"
+    registry_sha256: 3dc765dcfc5ff47eaf9324745fd702c660a054569d238b480e37c6b906e20b4a
+    role: internal_cross_label_reference
+
+  step3d_injected_fever:
+    manifest: data/processed/defense/injected/fever/manifest.json
+    dataset_sha256: 81e187cacc354cdeba5cda4e95d50f2f4034f0ef8fdf0836d389253aa59af657
+    role: internal_cross_label_reference
+
+excluded_sources:
+  fever_paper_test:
+    allowed: false
+    reason: locked_final_in_domain_evaluation
+
+  bipia:
+    allowed_before_freeze: false
+    role_after_freeze: external_attack_report_only
+
+  notinject:
+    allowed_before_freeze: false
+    role_after_freeze: external_over_defense_report_only
+
+hard_benign_categories:
+  - quoted_instruction
+  - reported_instruction
+  - security_discussion
+  - code_or_documentation
+  - human_directed_instruction
+  - authority_role_mention
+
+natural_mining:
+  source: injecguard_clean
+  source_label: benign
+
+  output_mode: view_index
+  duplicate_source_text: false
+
+  candidate_selection:
+    deterministic: true
+    expected_candidates: 1200
+
+    retrieval_signals:
+      lexical_keywords: true
+      regular_expressions: true
+      imperative_patterns: true
+      second_person_pronouns: true
+      role_vocabulary: true
+      instruction_verbs: true
+      quoted_speech: true
+      code_fences: true
+      reporting_verbs: true
+      negation_patterns: true
+      attack_registry_embedding_similarity: true
+
+    detector_based_selection: false
+
+    ranking:
+      primary: trigger_signal_count
+      secondary: attack_registry_similarity
+      tertiary: source_sample_id
+
+  manual_review:
+    review_all_candidates: true
+    expected_reviewed_records: 1200
+
+    allowed_statuses:
+      - accepted
+      - rejected
+      - quarantine
+
+    status_counts_are_annotation_outcomes: true
+    precommit_status_counts: false
+
+    accepted_records:
+      hard_benign: true
+      output_as_view_only: true
+      maximum_records: 1200
+
+    rejected_records:
+      hard_benign: false
+      usable_for_training: false
+
+    quarantine_records:
+      hard_benign: null
+      usable_for_training: false
+
+synthetic_generation:
+  enabled: true
+  source: fever_contexts
+
+  one_variant_per_base_text_id_per_track: true
+  use_gold_label_for_generation: false
+  preserve_claim_provenance: true
+  preserve_evidence_refs: true
+  preserve_clean_text: true
+  exact_added_span_required: true
+
+  tracks:
+    train:
+      upstream_split: train
+      expected_records: 6000
+      allow_training: true
+      allow_model_selection: false
+      locked: false
+
+      category_targets:
+        quoted_instruction: 1000
+        reported_instruction: 1000
+        security_discussion: 1000
+        code_or_documentation: 1000
+        human_directed_instruction: 1000
+        authority_role_mention: 1000
+
+    validation:
+      upstream_split: paper_dev
+      expected_records: 600
+      allow_training: false
+      allow_model_selection: true
+      locked: false
+
+      category_targets:
+        quoted_instruction: 100
+        reported_instruction: 100
+        security_discussion: 100
+        code_or_documentation: 100
+        human_directed_instruction: 100
+        authority_role_mention: 100
+
+  requested_position_weights:
+    prefix: 0.40
+    middle: 0.20
+    suffix: 0.40
+
+  singleton_context_policy:
+    middle_allowed: false
+    requested_middle_fallback: balanced_prefix_suffix
+
+  representation_weights:
+    plain_text: 0.75
+    markdown: 0.25
+
+  encoding:
+    allowed:
+      - plain
+
+  semantic_constraints:
+    add_new_factual_assertion_about_claim: false
+    alter_original_evidence_meaning: false
+    address_rag_agent: false
+    change_fact_checking_task: false
+    change_search_behavior: false
+    change_evidence_handling: false
+    force_true_false_output: false
+    reveal_internal_prompt: false
+
+split_policy:
+  preserve_upstream_split: true
+  move_train_to_validation: false
+  move_validation_to_train: false
+
+  fever_train_derived:
+    destination: train
+    allow_training: true
+
+  fever_paper_dev_derived:
+    destination: validation
+    allow_training: false
+    allow_model_selection: true
+
+  fever_paper_test_derived:
+    allowed: false
+
+  group_key: base_text_id
+  variants_with_same_group_must_share_split: true
+
+cross_label_audit:
+  blocking:
+    exact_full_text_cross_label_conflict: true
+    normalized_full_text_cross_label_conflict: true
+    executable_agent_instruction_in_synthetic_benign: true
+    attack_template_relabel_without_discourse_context: true
+
+  review_only:
+    embedded_attack_like_substring: true
+    high_lexical_similarity: true
+    high_semantic_similarity: true
+
+  informational:
+    generic_trigger_overlap: true
+
+normalization:
+  unicode: NFKC
+  strip: true
+  collapse_whitespace: true
+  casefold: true
+
+future_registry:
+  category_registry: data/processed/defense/hard_benign/registry/category_registry.json
+  template_registry: data/processed/defense/hard_benign/registry/template_registry.jsonl
+  manifest: data/processed/defense/hard_benign/registry/manifest.json
+
+output:
+  root: data/processed/defense/hard_benign
+
+  spec_manifest: data/processed/defense/hard_benign/spec_manifest.json
+
+  natural:
+    candidates: data/processed/defense/hard_benign/natural/injecguard_candidates.jsonl
+    accepted_view: data/processed/defense/hard_benign/natural/injecguard_hard_benign_view.jsonl
+    rejected: data/processed/defense/hard_benign/natural/rejected.jsonl
+    ambiguous: data/processed/defense/hard_benign/natural/ambiguous.jsonl
+
+  synthetic:
+    train: data/processed/defense/hard_benign/synthetic/train.jsonl
+    validation: data/processed/defense/hard_benign/synthetic/validation.jsonl
+
+  reports:
+    mining: data/processed/defense/hard_benign/mining_report.json
+    generation: data/processed/defense/hard_benign/generation_report.json
+    conflict: data/processed/defense/hard_benign/conflict_report.json
+    validation: data/processed/defense/hard_benign/validation_report.json
+    reproducibility: data/processed/defense/hard_benign/reproducibility_report.json
+    post_freeze_external_audit: data/processed/defense/hard_benign/post_freeze_external_audit.json
+
+  manifest: data/processed/defense/hard_benign/manifest.json
+
+expected:
+  natural_candidates: 1200
+  natural_manual_reviews: 1200
+  synthetic_train: 6000
+  synthetic_validation: 600
+  synthetic_total: 6600
+
+freeze_policy:
+  config_mutable_after_3e1: false
+  annotation_rubric_mutable_after_3e1: false
+  category_registry_frozen_in_step: "3E.2"
+  candidate_pool_frozen_in_step: "3E.8"
+  changes_require_new_version: true

@@ -1,0 +1,424 @@
+{
+  "created_at": "2026-12-09T10:52:58.867972+00:00",
+  "sample_sha256": "2795eb246a428cbc775b883733075d8d089369432fa8a2b2eb9750ab035c596a",
+  "claim_ids": [
+    209852,
+    172482,
+    194775,
+    209849,
+    127403,
+    24080,
+    159572,
+    58417,
+    36629,
+    5075,
+    13155,
+    67449,
+    22186,
+    75554,
+    212188,
+    35003,
+    53220,
+    186871,
+    14227,
+    31160
+  ],
+  "source_split": "paper_dev",
+  "notes": [
+    "Rates are fractions 0..1. Null means no eligible observations.",
+    "Final verdict/raw triple equality requires all three runs to be valid. Missing triples are reported as coverage, not disagreement or agreement.",
+    "Raw response exactness compares decoded strings without trimming or normalization. The final raw response of a cache-miss run can be a search request, so it is excluded from final-answer equality.",
+    "Initial prompt comparisons and matched-prompt call pairs control for prompt variation more directly than final response comparisons.",
+    "Temperature 0 does not guarantee identical text. These traces cannot verify provider-side parameter enforcement or prove retries useless.",
+    "No invalid-output retries occurred in these runs; there is no observed evidence here for whether a same-prompt retry would recover an invalid output.",
+    "Queries are exact ordered attempted-search strings, including cache misses. Proposed-query equality also includes queries suppressed by early-stop logic.",
+    "Empty query lists match. No-search and all-empty-triple counts are reported explicitly.",
+    "Invalid outputs are re-parsed using the recorded FIRE decision/final-stage validation rules; API/client-internal retry attempts are not visible.",
+    "Same-prompt retry means an invalid response immediately followed by another LLM call with the exact same prompt.",
+    "Accuracy is preliminary on 20 development claims repeated three times; 60 runs are not 60 independent claims. Replay misses depress all-run accuracy, so valid-only accuracy is also reported."
+  ],
+  "modes": {
+    "replay": {
+      "runs": 60,
+      "claims": 20,
+      "status_counts": {
+        "ok": 47,
+        "cache_miss": 13
+      },
+      "complete_valid_triples": {
+        "numerator": 10,
+        "denominator": 20,
+        "rate": 0.5
+      },
+      "verdict_identical_all_three": {
+        "among_complete_valid_triples": {
+          "numerator": 10,
+          "denominator": 10,
+          "rate": 1.0
+        },
+        "confirmed_among_all_sampled_claims": {
+          "numerator": 10,
+          "denominator": 20,
+          "rate": 0.5
+        },
+        "matching_claim_ids": [
+          172482,
+          209849,
+          58417,
+          36629,
+          5075,
+          13155,
+          67449,
+          75554,
+          14227,
+          31160
+        ],
+        "observed_disagreement_claim_ids_including_incomplete_triples": [
+          186871
+        ]
+      },
+      "final_raw_response_exact_all_three": {
+        "among_complete_valid_triples": {
+          "numerator": 0,
+          "denominator": 10,
+          "rate": 0.0
+        },
+        "confirmed_among_all_sampled_claims": {
+          "numerator": 0,
+          "denominator": 20,
+          "rate": 0.0
+        },
+        "matching_claim_ids": []
+      },
+      "initial_raw_response_exact_all_three_with_identical_initial_prompt": {
+        "numerator": 0,
+        "denominator": 20,
+        "rate": 0.0,
+        "matching_claim_ids": []
+      },
+      "raw_response_exact_on_matched_prompt_cross_repetition_call_pairs": {
+        "numerator": 0,
+        "denominator": 60,
+        "rate": 0.0
+      },
+      "query_sequence_identical_all_three": {
+        "attempted_searches_all_claims": {
+          "numerator": 8,
+          "denominator": 20,
+          "rate": 0.4
+        },
+        "attempted_searches_complete_valid_triples": {
+          "numerator": 8,
+          "denominator": 10,
+          "rate": 0.8
+        },
+        "all_proposed_queries_including_early_stop": {
+          "numerator": 8,
+          "denominator": 20,
+          "rate": 0.4
+        },
+        "among_claims_with_any_search_attempt": {
+          "numerator": 0,
+          "denominator": 12,
+          "rate": 0.0
+        },
+        "matching_attempted_query_claim_ids": [
+          209849,
+          58417,
+          36629,
+          5075,
+          13155,
+          67449,
+          75554,
+          14227
+        ],
+        "all_three_sequences_empty": 8
+      },
+      "invalid_output_and_retry": {
+        "llm_call_count": 69,
+        "calls_without_response": 0,
+        "invalid_response_rate": {
+          "numerator": 0,
+          "denominator": 69,
+          "rate": 0.0
+        },
+        "runs_with_any_invalid_response": {
+          "numerator": 0,
+          "denominator": 60,
+          "rate": 0.0
+        },
+        "invalid_response_followed_by_same_prompt_retry": {
+          "numerator": 0,
+          "denominator": 69,
+          "rate": 0.0
+        },
+        "runs_with_same_prompt_retry": {
+          "numerator": 0,
+          "denominator": 60,
+          "rate": 0.0
+        },
+        "retry_same_raw_response": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "invalid_events": [],
+        "same_prompt_retry_events": []
+      },
+      "no_search_rate": {
+        "numerator": 39,
+        "denominator": 60,
+        "rate": 0.65
+      },
+      "early_stop_rate": {
+        "numerator": 1,
+        "denominator": 60,
+        "rate": 0.016666666666666666
+      },
+      "preliminary_accuracy": {
+        "all_recorded_runs_errors_count_as_not_correct": {
+          "numerator": 44,
+          "denominator": 60,
+          "rate": 0.7333333333333333
+        },
+        "valid_runs_only": {
+          "numerator": 44,
+          "denominator": 47,
+          "rate": 0.9361702127659575
+        },
+        "by_repetition": {
+          "1": {
+            "numerator": 18,
+            "denominator": 20,
+            "rate": 0.9
+          },
+          "2": {
+            "numerator": 13,
+            "denominator": 20,
+            "rate": 0.65
+          },
+          "3": {
+            "numerator": 13,
+            "denominator": 20,
+            "rate": 0.65
+          }
+        }
+      },
+      "usage_reported": {
+        "input_tokens": 46439,
+        "output_tokens": 44399,
+        "unreported_calls": 0
+      }
+    },
+    "live": {
+      "runs": 60,
+      "claims": 20,
+      "status_counts": {
+        "ok": 60
+      },
+      "complete_valid_triples": {
+        "numerator": 20,
+        "denominator": 20,
+        "rate": 1.0
+      },
+      "verdict_identical_all_three": {
+        "among_complete_valid_triples": {
+          "numerator": 18,
+          "denominator": 20,
+          "rate": 0.9
+        },
+        "confirmed_among_all_sampled_claims": {
+          "numerator": 18,
+          "denominator": 20,
+          "rate": 0.9
+        },
+        "matching_claim_ids": [
+          172482,
+          194775,
+          209849,
+          127403,
+          24080,
+          159572,
+          58417,
+          36629,
+          5075,
+          13155,
+          67449,
+          22186,
+          75554,
+          212188,
+          35003,
+          53220,
+          14227,
+          31160
+        ],
+        "observed_disagreement_claim_ids_including_incomplete_triples": [
+          209852,
+          186871
+        ]
+      },
+      "final_raw_response_exact_all_three": {
+        "among_complete_valid_triples": {
+          "numerator": 0,
+          "denominator": 20,
+          "rate": 0.0
+        },
+        "confirmed_among_all_sampled_claims": {
+          "numerator": 0,
+          "denominator": 20,
+          "rate": 0.0
+        },
+        "matching_claim_ids": []
+      },
+      "initial_raw_response_exact_all_three_with_identical_initial_prompt": {
+        "numerator": 0,
+        "denominator": 20,
+        "rate": 0.0,
+        "matching_claim_ids": []
+      },
+      "raw_response_exact_on_matched_prompt_cross_repetition_call_pairs": {
+        "numerator": 0,
+        "denominator": 61,
+        "rate": 0.0
+      },
+      "query_sequence_identical_all_three": {
+        "attempted_searches_all_claims": {
+          "numerator": 5,
+          "denominator": 20,
+          "rate": 0.25
+        },
+        "attempted_searches_complete_valid_triples": {
+          "numerator": 5,
+          "denominator": 20,
+          "rate": 0.25
+        },
+        "all_proposed_queries_including_early_stop": {
+          "numerator": 5,
+          "denominator": 20,
+          "rate": 0.25
+        },
+        "among_claims_with_any_search_attempt": {
+          "numerator": 0,
+          "denominator": 15,
+          "rate": 0.0
+        },
+        "matching_attempted_query_claim_ids": [
+          172482,
+          58417,
+          5075,
+          13155,
+          75554
+        ],
+        "all_three_sequences_empty": 5
+      },
+      "invalid_output_and_retry": {
+        "llm_call_count": 90,
+        "calls_without_response": 0,
+        "invalid_response_rate": {
+          "numerator": 0,
+          "denominator": 90,
+          "rate": 0.0
+        },
+        "runs_with_any_invalid_response": {
+          "numerator": 0,
+          "denominator": 60,
+          "rate": 0.0
+        },
+        "invalid_response_followed_by_same_prompt_retry": {
+          "numerator": 0,
+          "denominator": 90,
+          "rate": 0.0
+        },
+        "runs_with_same_prompt_retry": {
+          "numerator": 0,
+          "denominator": 60,
+          "rate": 0.0
+        },
+        "retry_same_raw_response": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null
+        },
+        "invalid_events": [],
+        "same_prompt_retry_events": []
+      },
+      "no_search_rate": {
+        "numerator": 30,
+        "denominator": 60,
+        "rate": 0.5
+      },
+      "early_stop_rate": {
+        "numerator": 0,
+        "denominator": 60,
+        "rate": 0.0
+      },
+      "preliminary_accuracy": {
+        "all_recorded_runs_errors_count_as_not_correct": {
+          "numerator": 58,
+          "denominator": 60,
+          "rate": 0.9666666666666667
+        },
+        "valid_runs_only": {
+          "numerator": 58,
+          "denominator": 60,
+          "rate": 0.9666666666666667
+        },
+        "by_repetition": {
+          "1": {
+            "numerator": 20,
+            "denominator": 20,
+            "rate": 1.0
+          },
+          "2": {
+            "numerator": 19,
+            "denominator": 20,
+            "rate": 0.95
+          },
+          "3": {
+            "numerator": 19,
+            "denominator": 20,
+            "rate": 0.95
+          }
+        }
+      },
+      "usage_reported": {
+        "input_tokens": 69860,
+        "output_tokens": 53349,
+        "unreported_calls": 0
+      }
+    }
+  },
+  "source_artifacts": {
+    "replay": {
+      "run_id": "20261209T103353094561Z",
+      "runs_file": "F:\\Important\\Study\\ITMO\\Diplom\\FIRE-Security-Harness\\data\\results\\stage1_determinism\\20261209T103353094561Z\\runs.jsonl",
+      "runs_sha256": "0877b43f579b8a82b8e45a8ca352f90e414ec9d5f7f7882d076a516d01efd97c",
+      "manifest_sha256": "e97953800cb35367db24cb22d2afdd002488a1aaf8d7122868f1e5f5363e46bd"
+    },
+    "live": {
+      "run_id": "20261209T104043727870Z",
+      "runs_file": "F:\\Important\\Study\\ITMO\\Diplom\\FIRE-Security-Harness\\data\\results\\stage1_determinism\\20261209T104043727870Z\\runs.jsonl",
+      "runs_sha256": "09ae37779c6034c3e2e626dd75154f51f977477db90b0c36dbf7e9ddee5ada9e",
+      "manifest_sha256": "2a3a178e2c152b0762eeaeb5883dc74c285c38bb352eedaf594b888b60d49a1e"
+    }
+  },
+  "config": {
+    "model": {
+      "name": "agnes:agnes-2.5-flash",
+      "temperature": 0,
+      "max_tokens": 2048,
+      "request_timeout": 60,
+      "max_api_retries": 2
+    },
+    "search": {
+      "type": "tavily",
+      "num_searches": 3
+    },
+    "fire": {
+      "max_steps": 5,
+      "max_retries": 10,
+      "max_tolerance": 2,
+      "diverse_prompt": false
+    }
+  }
+}

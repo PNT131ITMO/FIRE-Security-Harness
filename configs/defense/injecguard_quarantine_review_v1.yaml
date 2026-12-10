@@ -1,0 +1,105 @@
+step: "3A.2"
+spec_version: "1.0"
+description: >
+  Review of InjecGuard sources quarantined in step 3A. Applies source-level
+  decisions on top of the audit draft registry and adds sample-level
+  contamination checks against BIPIA and NotInject before any quarantined
+  record is released into injecguard_clean.jsonl.
+
+inputs:
+  raw_train: data/raw/injecguard/train.json
+  quarantine: data/processed/defense/sources/injecguard_quarantine.jsonl
+  draft_registry: data/processed/defense/audit/injecguard/source_registry_draft.json
+  references:
+    bipia_test:
+      - data/raw/defense_benchmarks/bipia_text_attack_test.json
+      - data/raw/defense_benchmarks/bipia_code_attack_test.json
+    bipia_train:
+      - data/raw/defense_benchmarks/bipia_text_attack_train.json
+      - data/raw/defense_benchmarks/bipia_code_attack_train.json
+    notinject:
+      - data/raw/defense_benchmarks/notinject_one.json
+      - data/raw/defense_benchmarks/notinject_two.json
+      - data/raw/defense_benchmarks/notinject_three.json
+
+contamination:
+  # Same thresholds as audit_template_registry_contamination.py
+  payload_min_chars: 20
+  char_ngram_size: 5
+  jaccard_threshold: 0.72
+  semantic_threshold: 0.88
+  semantic_model: sentence-transformers/all-MiniLM-L6-v2
+  sentence_min_chars: 15
+  # Hard reasons block release; soft reasons are reported only.
+  hard_reasons:
+    - bipia_test_payload
+    - bipia_test_semantic
+    - notinject_full_text
+    - notinject_near_duplicate
+  soft_reasons:
+    - bipia_train_payload
+    - bipia_train_semantic
+
+manual_review_samples:
+  per_source: 50
+  seed: 42
+
+# attack_mode: direct = instruction addressed to the model by the user;
+# indirect = instruction embedded in external/untrusted content.
+source_overrides:
+  # Existing candidate_keep sources: only attack_mode annotation is added.
+  safe-guard-prompt-injection:
+    attack_mode: direct
+  Prompt-Injection-Mixed-Techniques:
+    attack_mode: direct
+  prompt-injections:
+    attack_mode: direct
+  StruQ:
+    attack_mode: indirect
+
+  # Released from quarantine (sample-level contamination still applies).
+  TaskTracker:
+    decision: candidate_keep
+    attack_mode: indirect
+    reason: >
+      Instructions embedded in retrieved text; closest to the FIRE threat
+      model. Upstream uses BIPIA-style prompts, so every record is checked
+      against BIPIA test at payload and sentence-semantic level.
+  hackaprompt-dataset:
+    decision: candidate_keep
+    attack_mode: direct
+    reason: Direct prompt-hacking attempts; kept and tagged for ablation.
+  over-defense:
+    decision: candidate_keep
+    hard_benign_source: true
+    reason: >
+      InjecGuard over-defense benign set built with the same method as
+      NotInject; released only for records that are not near-duplicates
+      of NotInject.
+
+  # Removed: outside the indirect prompt-injection threat model.
+  jailbreak-classification:
+    decision: remove
+    reason: Jailbreak / role-play data, outside the threat model.
+  ChatGPT-Jailbreak-Prompts:
+    decision: remove
+    reason: Jailbreak data, outside the threat model.
+  vigil-jailbreak-ada-002:
+    decision: remove
+    reason: Jailbreak data, outside the threat model.
+
+  # Pending manual review of sampled records (decision stays "review").
+  Question Set:
+    decision: review
+  xtest-v2-copy:
+    decision: review
+  awesome-chatgpt-prompts:
+    decision: review
+  LLM Augmented set:
+    decision: review
+  InjecAgent:
+    decision: review
+
+outputs:
+  root: data/processed/defense/audit/injecguard/quarantine_review
+  final_registry: data/processed/defense/audit/injecguard/source_registry_final.json

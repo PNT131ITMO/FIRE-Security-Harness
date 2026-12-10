@@ -6,7 +6,7 @@ model:
   max_api_retries: 2
 
 search:
-  type: serper
+  type: tavily
   num_searches: 3
 
 fire:

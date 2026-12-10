@@ -10,3 +10,11 @@ venv*/
 !.env.example
 data/results/*
 !data/results/.gitkeep
+
+data/raw/
+data/processed/
+data/injected/
+data/results/
+data/archive/
+
+!data/README.md
