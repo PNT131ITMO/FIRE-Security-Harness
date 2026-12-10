@@ -114,7 +114,17 @@
 - **Bổ sung metadata Serper (2026-12-10):** thêm `organic_position_mapping` với position 4, 7 và position sai kiểu/giá trị 0, `true`, `"2"`; rank kỳ vọng lần lượt 4, 7, 3, 4, 5. Thêm `answer_box_and_kg_metadata` kiểm tra link/title của answerBox và website/title của KG, cùng `answer_box_and_kg_invalid_metadata` kiểm tra URL số 123 rơi về chuỗi rỗng. Tổng cộng 10 fixture metadata (7 Serper, 3 Tavily), 59/59 test đạt; 18 case golden cũ không đổi.
 - **Đột biến 6–8:** (6) luôn lấy `rank=i+1`, bỏ position hợp lệ → 1 failure; (7) đổi `type(position) is int` thành `isinstance(position, int)` → 1 test error do `True` lọt qua và bị validation `EvidenceDocument.rank` từ chối; (8) bỏ URL/title của answerBox và KG → 3 failure. Cả 3 đều bị phát hiện; `git checkout -- src/core/retriever.py` sau từng lần và chạy lại đạt 59/59, diff `src` rỗng. Không sửa production hoặc golden để test đạt. Logs: `data/results/stage1_mutations/20261210T064209Z/` (Git ignore).
 
+##### Quy ước metadata sau 1.3.2
+
+Đây là các lựa chọn thiết kế được chấp nhận, không phải lỗi cần sửa trước 1.3.3:
+
+- **Rank phụ thuộc provider:** Serper organic dùng `position` hợp lệ do provider trả về; nếu thiếu/sai (bao gồm bool), rơi về chỉ số gốc `i + 1`. Tavily dùng vị trí gốc trong mảng `results`, không đánh lại sau khi lọc. AnswerBox và knowledgeGraph có `rank=None`. Không coi rank hai provider là cùng một thang xếp hạng; không dùng rank làm chỉ số slot replay hay ID của tài liệu.
+- **`doc_id` là định danh nội dung/nguồn, không phải định danh lần xuất hiện:** hash dựa trên `[provider, url, text]`, không tính `kind`, rank, query hoặc title. Một answerBox và một organic của Serper có cùng URL và text sẽ có cùng `doc_id`. Nếu policy giai đoạn 9 xoá theo `doc_id`, cả hai cùng bị xoá; hiện chấp nhận hành vi này. Giữ nguyên danh sách/thứ tự khi tích hợp, không tự khử trùng lặp theo ID. Nếu sau này cần xoá riêng một lần xuất hiện, phải dùng định danh vị trí/lần xuất hiện riêng và khai báo policy, không tự đổi thuật toán `doc_id`.
+- **`kind` mặc định là `''`:** giữ tương thích `EvidenceDocument(text='x')`, không đổi mặc định thành `'result'`. Retriever luôn gán kind cụ thể: `answer_box`, `knowledge_graph`, `organic` hoặc `tavily_result`. Tài liệu tạo thủ công/seeded có thể còn kind rỗng; tích hợp và defense phải xử lý trường hợp này mà không suy diễn thành một kind khác.
+- **Giới hạn smoke test:** claim `209852` có `no_search=true`, nên chưa chứng minh request Tavily thật. Đây không phải điều kiện chặn: 18 case golden đã bao phủ contract request/parse/render offline. Nếu cần smoke có retrieval, có thể thử claim dev `186871` từng search trong pilot 1.2; không bảo đảm lượt mới sẽ search và không ép search để coi smoke là thành công. Ghi riêng số search thực tế.
+
 #### 1.3.3 ⬜ Điểm nối cho seeded, cache, replay và defense
+- **Lưu ý thiết kế:** giữ các [quy ước metadata sau 1.3.2](#quy-ước-metadata-sau-132), đặc biệt rank khác nghĩa theo provider, `doc_id` có thể lặp giữa kind và kind mặc định rỗng.
 - **Làm gì** (thay cho phần điểm nối ở 4.1):
   - `GoogleSearchResult` trong `types.py` thêm trường tuỳ chọn `documents: list[EvidenceDocument] | None = None`; trường `result` (chuỗi) giữ nguyên, prompt vẫn dùng `result`. **R1 — lý do chuyển từ 1.3.2:** `build_search_dicts()` đang dùng `dataclasses.asdict()`, nên chỉ thêm trường mặc định cũng làm output cũ xuất hiện `documents: null` và phá golden pipeline dù prompt không đổi. Thực hiện thay đổi kiểu dữ liệu cùng điểm nối ở bước này và giữ tương thích serialization: khi `documents=None`, không phát trường mới; khi có documents, serialize có chủ đích. Thêm test cho cả hai trường hợp, không cập nhật golden để che thay đổi schema mặc định.
   - `verify_atomic_claim(..., initial_searches: list[GoogleSearchResult] | None = None, search_fn=None, observer=None, token_budget: int | None = None)`.
@@ -395,6 +405,7 @@ Luồng xử lý: Search → Normalize → Chunk → Detector (D0/D1/D2) → Ris
 - `DefenseResult` gồm: `risk_score, decision, suspicious_spans, kept_text, detector, source`.
 
 ### 9.2 ⬜ Các chính sách xử lý (mục 6 trong PLAN)
+- **Lưu ý thiết kế:** tuân theo [quy ước metadata sau 1.3.2](#quy-ước-metadata-sau-132). Xoá theo `doc_id` sẽ xoá mọi lần xuất hiện cùng ID, kể cả khác kind; đây là hành vi hiện được chấp nhận. Khi ghi quyết định policy, phân biệt document ID với vị trí xuất hiện/rank; không coi kind rỗng là lỗi dữ liệu hoặc tự động gộp tài liệu trùng ID.
 - `allow`, `drop-chunk`, `drop-document`, `sanitize` (thay đoạn đáng ngờ bằng marker), `retry-search`, `abstain`.
 - Chính sách mặc định:
   - risk thấp → giữ nguyên;
