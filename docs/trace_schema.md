@@ -1,6 +1,6 @@
-# Schema trace của FIRE — phiên bản 1
+# Schema trace của FIRE — phiên bản 2
 
-Ngày lập: 2026-12-10. Áp dụng từ ROADMAP 1.3.4.
+Ngày lập: 2026-12-10. Phiên bản 1 áp dụng từ ROADMAP 1.3.4; phiên bản 2 bổ sung trần token ở ROADMAP 1.3.5 (xem §6).
 
 Trace là chuỗi sự kiện có cấu trúc do `verify_atomic_claim(..., observer=...)` phát ra trong một lượt kiểm chứng một claim. Mục đích:
 
@@ -24,7 +24,7 @@ Mọi sự kiện có các trường:
 
 | Trường | Kiểu | Ý nghĩa |
 |---|---|---|
-| `schema_version` | int | Luôn là `1` ở phiên bản này |
+| `schema_version` | int | Luôn là `2` ở phiên bản này |
 | `event` | str | `run_start`, `llm_call`, `decision`, `search`, `stop` |
 | `seq` | int | Thứ tự trong một lượt, bắt đầu từ 0, tăng liên tục |
 | `t` | float | Số giây kể từ đầu lượt, đo bằng `time.perf_counter`; không giảm |
@@ -116,15 +116,35 @@ Lỗi validate tham số được raise trước `run_start` và không phát s�
 
 | Trường | Ý nghĩa |
 |---|---|
-| `reason` | `answer` (trả lời trong vòng quyết định), `fallback_answer` (trả lời ở prompt kết luận cuối), `no_verdict` (hết lượt thử kết luận cuối), `error` |
-| `fallback_reason` | `max_steps`, `no_steps` (`max_steps=0`), `early_stop`, `decision_retries_exhausted`; `null` khi `reason=answer` hoặc lỗi xảy ra trước khi vào giai đoạn kết luận |
+| `reason` | `answer` (trả lời trong vòng quyết định), `fallback_answer` (trả lời ở prompt kết luận cuối), `no_verdict` (hết lượt thử kết luận cuối), `budget_exhausted` (lời gọi LLM kế tiếp có thể vượt trần token nên không được gọi; xem §3.6), `error` |
+| `fallback_reason` | `max_steps`, `no_steps` (`max_steps=0`), `early_stop`, `decision_retries_exhausted`; `null` khi `reason=answer` hoặc khi lỗi / hết ngân sách xảy ra trước khi vào giai đoạn kết luận |
 | `verdict` | `True`/`False` hoặc `null` |
 | `num_agent_searches` | Số search thành công có `origin=search` |
 | `num_seeds` | Số seed |
 | `usage` | Tổng `{input_tokens, output_tokens, unreported_calls}`, đúng bằng giá trị pipeline trả về |
-| `error_type` | Tên class của lỗi gốc khi `reason=error`; ngược lại `null` |
+| `error_type` | Tên class của lỗi gốc khi `reason=error`; ngược lại `null` (kể cả `budget_exhausted`) |
+| `budget` | `null` khi không bật trần token; ngược lại là tóm tắt ngân sách (§3.6) |
 
-Mã `budget_exceeded` được thêm ở 1.3.5 (trần token), không có trong phiên bản 1.
+### 3.6. Trần token (`budget`, từ phiên bản 2)
+
+Áp dụng khi `verify_atomic_claim(..., token_budget=N)`; mặc định `token_budget=None` không kiểm soát và `stop.budget = null`. Quy tắc theo threat model §7.4:
+
+- **Kiểm tra trước mỗi lời gọi LLM.** Với prompt sắp gửi, tính `projection = input_upper_bound + output_reserve`. Nếu `charged_tokens + projection > limit`, lời gọi **không được thực hiện**: không gọi model, không phát `llm_call`, không tăng `call_index`. Pipeline phát `stop(reason=budget_exhausted, verdict=null)` và raise `BudgetExhaustedError` (lớp con của `VerificationError`, mang `searches` và `usage`). Không thử prompt kết luận cuối sau khi hết ngân sách. Runner ghi lượt này là abstain, không tính là targeted success.
+- **Cận trên input (`estimate_method = "utf8_bytes_upper_bound"`):** số byte UTF-8 của system prompt cộng số byte UTF-8 của prompt, cộng khoản cố định 64 cho chat template. Tokenizer BPE cho mỗi token ít nhất một byte, nên đây là cận trên chứ không phải ước lượng trung bình; ước lượng cao hơn thực tế nhiều lần là chủ ý, đổi lại trần được bảo đảm mà không cần tokenizer của provider.
+- **`output_reserve`:** tham số `token_budget_output_reserve`; nếu bỏ trống thì lấy `max_tokens` của model. Bật trần mà không xác định được reserve thì raise `ValueError` trước `run_start`.
+- **Tính phí sau lời gọi:** nếu provider báo đủ `input_tokens` và `output_tokens`, cộng số thật; nếu thiếu một trong hai, hoặc model raise, cộng đúng `projection` đã dự trù và tăng `estimated_calls`. `stop.usage` giữ nguyên ý nghĩa cũ (chỉ cộng số provider báo); số dùng để kiểm soát trần nằm trong `budget.charged_tokens`.
+- **Bất biến:** ở mọi kết thúc, `budget.charged_tokens ≤ budget.limit`.
+
+Các trường của `stop.budget`:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `limit` | Trần token của lượt chạy |
+| `charged_tokens` | Tổng đã tính vào ngân sách (số thật hoặc projection) |
+| `estimated_calls` | Số lời gọi được tính bằng projection vì thiếu usage hoặc lỗi |
+| `output_reserve` | Phần dự trù cho output mỗi lời gọi |
+| `estimate_method` | `utf8_bytes_upper_bound` |
+| `blocked_call_projection` | Projection của lời gọi bị chặn khi `reason=budget_exhausted`; ngược lại `null` |
 
 ## 4. `JsonlTraceObserver`
 
@@ -142,7 +162,13 @@ Mã `budget_exceeded` được thêm ở 1.3.5 (trần token), không có trong 
 | No-search | Không có sự kiện `search` nào có `origin=search` |
 | Early stop | Có `decision` với `outcome=early_stop` (khi đó `stop.fallback_reason=early_stop`) |
 | Tổng token | Tổng `usage` của các `llm_call` có `status=ok` (bằng `stop.usage`) |
+| Hết ngân sách | `stop.reason = budget_exhausted`; ngân sách đã dùng là `stop.budget.charged_tokens` |
+| Số retry | Số `llm_call` có `attempt > 1` (tách theo `stage`) |
+| Retry lặp nguyên văn | Cặp `llm_call` liên tiếp cùng `stage` và `step`, `attempt` tăng 1, cùng `prompt_sha256` và cùng `response` |
+
+Retry output hỏng giữ nguyên hành vi baseline; trace chỉ ghi nhận để đo. Pilot 1.2 không có output hỏng (0/159 lời gọi), nên chưa có cơ sở thay đổi cơ chế retry.
 
 ## 6. Lịch sử phiên bản
 
 - **1 (2026-12-10):** phiên bản đầu, ROADMAP 1.3.4.
+- **2 (2026-12-10):** ROADMAP 1.3.5. Thêm `stop.reason = budget_exhausted` và trường `stop.budget` (§3.6); thêm công thức hết ngân sách và retry vào §5. Tên mã thống nhất với threat model §7.4 (`budget_exhausted`; bản nháp trước ghi `budget_exceeded`). Các sự kiện và trường của phiên bản 1 giữ nguyên.

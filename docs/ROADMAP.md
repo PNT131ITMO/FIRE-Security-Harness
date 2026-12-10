@@ -16,7 +16,7 @@
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.3 xong; 1.3.4 đã chốt phạm vi/schema trace, 1.3.4–1.3.6 (trace, ngân sách, xác nhận) chưa làm |
+| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.4 xong; 1.3.5 đã chốt thiết kế trần token, 1.3.5–1.3.6 (trần token, xác nhận) chưa làm |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -145,7 +145,7 @@
 - **Phạm vi (chốt 2026-12-10):** chỉ thêm `observer=None` vào `verify_atomic_claim` và truyền nội bộ một `TraceEmitter` xuống `_UsageTrackingModel`, `decision_module`, `verifier`. Giữ `initial_searches`/`search_fn` của 1.3.3; chưa thêm `token_budget` (1.3.5). Không đổi giá trị trả về của `final_answer_or_next_search` và `must_get_final_answer`. Schema chi tiết: [trace_schema.md](trace_schema.md) (phiên bản 1).
 - **Quyết định thiết kế:**
   - **T1 — năm loại sự kiện:** `run_start`, `llm_call` (phát ngay sau khi model trả về/raise, trước khi parse), `decision` (kết quả parse: `final_answer`/`search_request`/`early_stop`/`invalid`), `search` (agent search và seed), `stop` (đúng một lần, ở mọi lối ra). Tách `llm_call` và `decision` để không mất thông tin "LLM đã trả lời hợp lệ" khi search lỗi ngay sau đó.
-  - **T2 — mã lý do là enum cố định**, không phải chuỗi log: `decision.reason` (`no_json`, `not_exactly_one_action`, `invalid_final_answer`, `invalid_search_query`, `repeated_query`, `repeated_evidence`; ở prompt kết luận cuối: `no_json`, `search_query_in_final`, `invalid_final_answer`), `stop.reason` (`answer`, `fallback_answer`, `no_verdict`, `error`), `stop.fallback_reason` (`max_steps`, `no_steps`, `early_stop`, `decision_retries_exhausted`). `budget_exceeded` thuộc 1.3.5.
+  - **T2 — mã lý do là enum cố định**, không phải chuỗi log: `decision.reason` (`no_json`, `not_exactly_one_action`, `invalid_final_answer`, `invalid_search_query`, `repeated_query`, `repeated_evidence`; ở prompt kết luận cuối: `no_json`, `search_query_in_final`, `invalid_final_answer`), `stop.reason` (`answer`, `fallback_answer`, `no_verdict`, `error`), `stop.fallback_reason` (`max_steps`, `no_steps`, `early_stop`, `decision_retries_exhausted`). `budget_exhausted` thuộc 1.3.5 (đổi tên từ `budget_exceeded` ở bản nháp, xem B1 của 1.3.5).
   - **T3 — lưu toàn văn prompt** kèm `prompt_sha256`, vì giai đoạn 4 cần tìm chuỗi payload trong prompt để đo `attack_exposed_to_llm`. `JsonlTraceObserver(include_prompts=False)` chỉ bỏ toàn văn, giữ hash.
   - **T4 — nguồn search:** sự kiện `search` ghi `origin` và tên `search_fn`; pipeline không biết live/cache/replay. Hàm cache/replay ở 4.2 tự phát `search_provenance` vào cùng observer.
   - **T5 — observer là callable bất kỳ;** lỗi của observer lan ra ngoài và làm lượt chạy thất bại. Khi phát `stop(error)` trong nhánh xử lý lỗi, bọc riêng để lỗi gốc vẫn được giữ làm `__cause__`. Phong bì: `schema_version=1`, `event`, `seq` (từ 0, liên tục), `t` (giây từ đầu lượt, không giảm); `run_id` do observer gắn; mọi event serialize được JSON và không chứa API key/header.
@@ -162,12 +162,29 @@
   - test riêng cho phong bì, mã lý do, seed/`retrieval_index`, documents, lỗi observer và `JsonlTraceObserver`; golden/fixture cũ không bị sửa;
   - các đột biến chính đều bị test bắt (bỏ `llm_call` khi model lỗi, bỏ `stop` ở nhánh lỗi, index tính cả seed, sai mã lý do, usage tổng sai, `seq` không tăng, nuốt lỗi observer, observer làm đổi prompt).
 
-#### 1.3.5 ⬜ Trần token và retry ở temperature 0
+#### 1.3.5 ⬜ Trần token mỗi lượt chạy
+- **Phạm vi (chốt 2026-12-10):** thêm `token_budget: int | None = None` và `token_budget_output_reserve: int | None = None` vào `verify_atomic_claim`; mặc định không kiểm soát, hành vi giống hệt 1.3.4. Không đổi cơ chế retry. Schema trace nâng lên [phiên bản 2](trace_schema.md#36-trần-token-budget-từ-phiên-bản-2).
+- **Quyết định thiết kế:**
+  - **B1 — tên mã `budget_exhausted`**, thống nhất với threat model §7.4 (tài liệu đăng ký trước). Bản nháp trước ghi `budget_exceeded`; hệ thống dừng trước khi vượt nên trần không bao giờ thực sự bị vượt.
+  - **B2 — kiểm tra trước mỗi lời gọi LLM**, đúng §7.4: nếu `charged_tokens + input_upper_bound + output_reserve > limit` thì không gọi model. Kiểm tra sau lời gọi không đủ vì lời gọi cuối vẫn có thể làm tổng vượt trần.
+  - **B3 — cận trên input bằng byte UTF-8** của system prompt và prompt, cộng 64 cho chat template (`estimate_method = utf8_bytes_upper_bound`). BPE cho mỗi token ít nhất một byte nên đây là cận trên chắc chắn, không cần tokenizer của Agnes. Pilot 1.2 dùng khoảng 2.000–3.500 token/lượt, nên trần 100.000 là lưới an toàn, cận trên dè dặt hầu như không chặn nhầm.
+  - **B4 — lời gọi thiếu usage hoặc lỗi được tính bằng projection** và đếm vào `estimated_calls`; `usage` trả về giữ nghĩa cũ, số kiểm soát trần ghi riêng trong `budget.charged_tokens`.
+  - **B5 — kết thúc bằng `BudgetExhaustedError`** (lớp con của `VerificationError`, mang `searches`/`usage`), trace ghi `stop.reason = budget_exhausted` (không phải `error`), verdict `null`. Không thử prompt kết luận cuối sau khi hết ngân sách. Runner 4.4 ghi abstain, không tính targeted success hay bảo vệ hữu ích.
+  - **B6 — `output_reserve`** lấy từ tham số, nếu bỏ trống thì từ `rater.max_tokens`; system prompt lấy từ model (mặc định `SYS_PROMT` của `agent.py`). Bật trần mà không xác định được reserve → `ValueError` trước khi gọi model.
+  - **B7 — không sửa `configs/eval/fire_eval_v1.yaml`:** hash của file đã ghi trong manifest pilot và `baseline_spec.md`, và runner pilot truyền `config['fire']` thành tham số. `token_budget: 100000` được đặt trong config eval mới khi khoá cấu hình ở [5.4](#54--ước-tính-chi-phí-trước-khi-chạy-lớn). Retry: không thêm code; trace 1.3.4 đã đủ để tính số retry và retry lặp nguyên văn (công thức ở [trace_schema.md §5](trace_schema.md#5-dựng-lại-kết-quả-từ-trace)).
+  - **B8 — schema trace phiên bản 2:** thêm `budget_exhausted` vào `stop.reason` và trường `stop.budget` (`null` khi tắt trần). Test đang assert `schema_version == 1` được sửa có chủ đích cùng commit code.
 - **Làm gì:**
-  - Bước này mới thêm tham số `token_budget: int | None = None` cùng code kiểm soát ngân sách; không đưa tham số này vào chữ ký ở 1.3.3 hoặc 1.3.4.
-  - `token_budget` (mặc định `None` = như cũ). Khi vượt trần 100.000 token (§7.4), dừng có cấu trúc với `stop_reason=budget_exceeded`, verdict `None`; không tính là success hay bảo vệ hữu ích.
-  - Retry output hỏng: **không đổi** hành vi baseline. Chỉ ghi lại trong trace số lần retry và việc response có lặp lại nguyên văn hay không; pilot 1.2 chưa thấy output hỏng (0/159), nên chưa có cơ sở để sửa.
-- **Xong khi:** test mock cho trường hợp vượt trần; config eval có trường `token_budget` (đặt khi khoá cấu hình ở 5.4).
+  - `src/core/budget.py`: `input_upper_bound(system_prompt, prompt)`, `TokenBudget` (`projection`, `check`, `charge`, `summary`); `BudgetExhaustedError` trong `types.py`.
+  - `_UsageTrackingModel`: `check` trước khi tăng `call_index` (lời gọi bị chặn không chiếm số thứ tự, không phát `llm_call`); `charge` ở cả nhánh thành công và nhánh lỗi; cách cộng `usage` giữ nguyên.
+  - `pipeline`: validate `token_budget` (`None` hoặc `int` ≥ 1, không nhận `bool`) và reserve trước `run_start`; bắt hết ngân sách trước nhánh `except Exception` chung, phát `stop(budget_exhausted)` rồi raise `BudgetExhaustedError`; mọi `stop` có trường `budget`.
+  - `trace.py`: `SCHEMA_VERSION = 2`.
+- **Xong khi:**
+  - `token_budget=None` và `token_budget` rất lớn đều cho 16 case golden giống hệt;
+  - `charged_tokens ≤ limit` ở mọi kết thúc, kể cả khi thiếu usage hoặc model lỗi;
+  - trần nhỏ hơn lời gọi đầu → model không bị gọi lần nào; hết ngân sách giữa chừng → không chạy prompt kết luận cuối; exception là `BudgetExhaustedError` và `stop.reason = budget_exhausted`;
+  - tham số không hợp lệ (`0`, âm, `bool`, số thực, thiếu reserve) bị từ chối trước khi gọi model;
+  - tính lại được số retry và retry lặp nguyên văn từ trace;
+  - các đột biến đều bị test bắt: kiểm tra sau lời gọi, bỏ `output_reserve`, ước lượng theo ký tự thay vì byte, bỏ system prompt, thiếu usage tính 0, model lỗi không trừ ngân sách, vẫn chạy prompt kết luận cuối, ghi `error` thay vì `budget_exhausted`, chấp nhận `token_budget=True`.
 
 #### 1.3.6 ⬜ Xác nhận baseline không đổi và ghi nhận
 - **Làm gì:**
@@ -355,6 +372,7 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 - Làm pilot trên dev trước khi chạy lớn. Lập `evaluation_budget_plan` ghi N từng chế độ/track/nhóm benign, giả định q và UtilityDrop kỳ vọng, power/độ rộng CI dự kiến, số hệ thống, lượt clean/attacked, retry, token trung bình và trần token, đơn giá API cùng tổng chi phí dự kiến. Tính cả reuse của clean baseline, các claim đủ điều kiện E có thể ít hơn N và nhu cầu chạy bổ sung theo kế hoạch đã khóa.
 - Quyết định đã đăng ký: giữ tiêu chí xác nhận bằng cận trên CI ở threat model §7.4. Dự trù khoảng 1.500–2.000 claim sạch cho từng phép so sánh utility nếu q≈10% và d≈0; dùng power analysis ở 4.4 để chọn N chính thức, không mặc định khoảng này luôn đủ. FPR cần kế hoạch riêng cho từng nhóm; 600 hard-benign validation không bảo đảm xác nhận FPR ≤ 1%.
 - Nếu vượt ngân sách, ưu tiên giảm số cấu hình/track mở rộng trước khi giảm N của phép so sánh chính. Nếu vẫn không đủ, khóa quy mô khả thi trước test và báo cáo ước lượng điểm + CI với kết luận chưa đủ bằng chứng khi CI vượt ngưỡng; không đổi tiêu chí đạt hoặc tăng N tuỳ theo kết quả test. Mọi thay đổi thiết kế sau đó phải ghi như amendment/phân tích bổ sung, không thay đăng ký ban đầu.
+- Khoá config eval mới (không sửa `configs/eval/fire_eval_v1.yaml` của pilot) với `token_budget: 100000` theo threat model §7.4 và cơ chế ở [1.3.5](#135--trần-token-mỗi-lượt-chạy); ghi hash config vào kế hoạch.
 - **Xong khi:** quy mô mẫu, phương án thống kê và tổng ngân sách đã được ghi và khóa trước test. Việc ghi kế hoạch không tự cấp quyền chi tiền hoặc khởi chạy API hàng loạt.
 
 ---
