@@ -38,7 +38,7 @@ Mọi sự kiện phải serialize được bằng `json.dumps` (documents đư�
 | Trường | Ý nghĩa |
 |---|---|
 | `claim` | Claim đang kiểm chứng |
-| `params` | `max_steps`, `max_retries`, `tolerance`, `diverse_prompt`, `num_searches` |
+| `params` | `max_steps`, `max_retries`, `tolerance`, `diverse_prompt`, `num_searches`, `token_budget`, `token_budget_output_reserve`; reserve là giá trị đã resolve từ tham số hoặc `rater.max_tokens`. Khi tắt trần, cả hai trường ngân sách là `null` |
 | `search_type` | `serper` hoặc `tavily` |
 | `search_fn` | Tên hàm search (`legacy_search_fn` khi mặc định; tên `__name__` hoặc tên class nếu là callable object) |
 | `num_seeds` | Số `initial_searches` |
@@ -133,7 +133,8 @@ Lỗi validate tham số được raise trước `run_start` và không phát s�
 - **Cận trên input (`estimate_method = "utf8_bytes_upper_bound"`):** số byte UTF-8 của system prompt cộng số byte UTF-8 của prompt, cộng khoản cố định 64 cho chat template. Tokenizer BPE cho mỗi token ít nhất một byte, nên đây là cận trên chứ không phải ước lượng trung bình; ước lượng cao hơn thực tế nhiều lần là chủ ý, đổi lại trần được bảo đảm mà không cần tokenizer của provider.
 - **`output_reserve`:** tham số `token_budget_output_reserve`; nếu bỏ trống thì lấy `max_tokens` của model. Bật trần mà không xác định được reserve thì raise `ValueError` trước `run_start`.
 - **Tính phí sau lời gọi:** nếu provider báo đủ `input_tokens` và `output_tokens`, cộng số thật; nếu thiếu một trong hai, hoặc model raise, cộng đúng `projection` đã dự trù và tăng `estimated_calls`. `stop.usage` giữ nguyên ý nghĩa cũ (chỉ cộng số provider báo); số dùng để kiểm soát trần nằm trong `budget.charged_tokens`.
-- **Bất biến:** ở mọi kết thúc, `budget.charged_tokens ≤ budget.limit`.
+- **Provider vượt dự trù:** khi usage thật lớn hơn `projection`, vẫn cộng toàn bộ số thật vào `charged_tokens`, tăng `projection_overruns` và cộng phần chênh lệch vào `overrun_tokens`; không cắt usage về projection hoặc limit.
+- **Bất biến có điều kiện:** `charged_tokens ≤ limit` được bảo đảm khi mọi lời gọi có usage thật không vượt projection (`projection_overruns = 0`). Nếu provider báo usage vượt projection, lượt chạy được đánh dấu bằng `projection_overruns > 0` để phân tích riêng. Lời gọi kế tiếp sẽ bị chặn nếu `charged_tokens + projection` vượt limit; nếu riêng số đã charge vượt limit thì mọi lời gọi tiếp theo đều bị chặn.
 
 Các trường của `stop.budget`:
 
@@ -142,6 +143,8 @@ Các trường của `stop.budget`:
 | `limit` | Trần token của lượt chạy |
 | `charged_tokens` | Tổng đã tính vào ngân sách (số thật hoặc projection) |
 | `estimated_calls` | Số lời gọi được tính bằng projection vì thiếu usage hoặc lỗi |
+| `projection_overruns` | Số lời gọi có tổng usage thật lớn hơn projection đã dự trù |
+| `overrun_tokens` | Tổng phần usage thật vượt projection của các lời gọi đó; không phải phần vượt limit |
 | `output_reserve` | Phần dự trù cho output mỗi lời gọi |
 | `estimate_method` | `utf8_bytes_upper_bound` |
 | `blocked_call_projection` | Projection của lời gọi bị chặn khi `reason=budget_exhausted`; ngược lại `null` |

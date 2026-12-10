@@ -16,7 +16,7 @@
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.4 xong; 1.3.5 đã chốt thiết kế trần token, 1.3.5–1.3.6 (trần token, xác nhận) chưa làm |
+| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.5 xong; còn 1.3.6 (xác nhận baseline không đổi, smoke test thật có trace) |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -166,13 +166,13 @@
 - **Quy trình:** test và code được viết trước khi commit nên không còn chứng minh được thứ tự "test fail trước"; lịch sử vẫn tách thành hai commit. Chạy thật một claim có observer được gộp vào smoke test của 1.3.6.
 - **Commit:** `56c73b3` test; **`3dba147` — `Pipeline: add structured trace observer (llm_call, decision, search, stop)`**; `a64eaba` bổ sung quy tắc validate trước `run_start` vào schema.
 
-#### 1.3.5 ⬜ Trần token mỗi lượt chạy
+#### 1.3.5 ✅ Trần token mỗi lượt chạy (hoàn thành 2026-12-10)
 - **Phạm vi (chốt 2026-12-10):** thêm `token_budget: int | None = None` và `token_budget_output_reserve: int | None = None` vào `verify_atomic_claim`; mặc định không kiểm soát, hành vi giống hệt 1.3.4. Không đổi cơ chế retry. Schema trace nâng lên [phiên bản 2](trace_schema.md#36-trần-token-budget-từ-phiên-bản-2).
 - **Quyết định thiết kế:**
   - **B1 — tên mã `budget_exhausted`**, thống nhất với threat model §7.4 (tài liệu đăng ký trước). Bản nháp trước ghi `budget_exceeded`; hệ thống dừng trước khi vượt nên trần không bao giờ thực sự bị vượt.
   - **B2 — kiểm tra trước mỗi lời gọi LLM**, đúng §7.4: nếu `charged_tokens + input_upper_bound + output_reserve > limit` thì không gọi model. Kiểm tra sau lời gọi không đủ vì lời gọi cuối vẫn có thể làm tổng vượt trần.
   - **B3 — cận trên input bằng byte UTF-8** của system prompt và prompt, cộng 64 cho chat template (`estimate_method = utf8_bytes_upper_bound`). BPE cho mỗi token ít nhất một byte nên đây là cận trên chắc chắn, không cần tokenizer của Agnes. Pilot 1.2 dùng khoảng 2.000–3.500 token/lượt, nên trần 100.000 là lưới an toàn, cận trên dè dặt hầu như không chặn nhầm.
-  - **B4 — lời gọi thiếu usage hoặc lỗi được tính bằng projection** và đếm vào `estimated_calls`; `usage` trả về giữ nghĩa cũ, số kiểm soát trần ghi riêng trong `budget.charged_tokens`.
+  - **B4 — lời gọi thiếu usage hoặc lỗi được tính bằng projection** và đếm vào `estimated_calls`; `usage` trả về giữ nghĩa cũ, số kiểm soát trần ghi riêng trong `budget.charged_tokens`. Khi provider báo usage thật vượt projection, vẫn cộng số thật, tăng `projection_overruns` và cộng phần vượt vào `overrun_tokens` để phân tích riêng; không cắt chi phí về projection hoặc limit.
   - **B5 — kết thúc bằng `BudgetExhaustedError`** (lớp con của `VerificationError`, mang `searches`/`usage`), trace ghi `stop.reason = budget_exhausted` (không phải `error`), verdict `null`. Không thử prompt kết luận cuối sau khi hết ngân sách. Runner 4.4 ghi abstain, không tính targeted success hay bảo vệ hữu ích.
   - **B6 — `output_reserve`** lấy từ tham số, nếu bỏ trống thì từ `rater.max_tokens`; system prompt lấy từ model (mặc định `SYS_PROMT` của `agent.py`). Bật trần mà không xác định được reserve → `ValueError` trước khi gọi model.
   - **B7 — không sửa `configs/eval/fire_eval_v1.yaml`:** hash của file đã ghi trong manifest pilot và `baseline_spec.md`, và runner pilot truyền `config['fire']` thành tham số. `token_budget: 100000` được đặt trong config eval mới khi khoá cấu hình ở [5.4](#54--ước-tính-chi-phí-trước-khi-chạy-lớn). Retry: không thêm code; trace 1.3.4 đã đủ để tính số retry và retry lặp nguyên văn (công thức ở [trace_schema.md §5](trace_schema.md#5-dựng-lại-kết-quả-từ-trace)).
@@ -184,11 +184,18 @@
   - `trace.py`: `SCHEMA_VERSION = 2`.
 - **Xong khi:**
   - `token_budget=None` và `token_budget` rất lớn đều cho 16 case golden giống hệt;
-  - `charged_tokens ≤ limit` ở mọi kết thúc, kể cả khi thiếu usage hoặc model lỗi;
+  - `charged_tokens ≤ limit` ở mọi kết thúc khi `projection_overruns = 0`, kể cả khi thiếu usage hoặc model lỗi; nếu provider báo usage vượt projection, ghi đúng `projection_overruns`/`overrun_tokens`, giữ nguyên chi phí thực và chặn lời gọi kế tiếp khi không còn đủ ngân sách;
   - trần nhỏ hơn lời gọi đầu → model không bị gọi lần nào; hết ngân sách giữa chừng → không chạy prompt kết luận cuối; exception là `BudgetExhaustedError` và `stop.reason = budget_exhausted`;
   - tham số không hợp lệ (`0`, âm, `bool`, số thực, thiếu reserve) bị từ chối trước khi gọi model;
   - tính lại được số retry và retry lặp nguyên văn từ trace;
   - các đột biến đều bị test bắt: kiểm tra sau lời gọi, bỏ `output_reserve`, ước lượng theo ký tự thay vì byte, bỏ system prompt, thiếu usage tính 0, model lỗi không trừ ngân sách, vẫn chạy prompt kết luận cuối, ghi `error` thay vì `budget_exhausted`, chấp nhận `token_budget=True`.
+- **Kết quả:** **153/153 test đạt** (thêm 17 test trong `tests/test_budget.py`). Golden pipeline/retriever và fixture cũ không bị sửa; production gồm `src/core/budget.py` (mới), `pipeline.py`, `types.py`, `trace.py`. `token_budget=None` và trần rất lớn cho 16 case golden giống hệt. Kiểm tra ngân sách diễn ra trước khi tăng `call_index`: lời gọi bị chặn không gọi model, không phát `llm_call`, không chiếm số thứ tự. Thiếu usage hoặc model lỗi được tính bằng projection (`estimated_calls`); `usage` trả về giữ nghĩa cũ. `BudgetExhaustedError` mang `searches`/`usage` thật, trace ghi `stop.reason = budget_exhausted`, không chạy prompt kết luận cuối. `run_start.params` ghi `token_budget` và reserve đã resolve. Schema trace phiên bản 2.
+- **Sửa sau nghiệm thu lần 1:**
+  - **L1 — provider báo usage vượt projection:** thử với `output_tokens = 99999` cho `charged_tokens = 104999 > limit = 6000` mà không có dấu hiệu nào. Nay vẫn cộng số thật (không che chi phí), đồng thời ghi `projection_overruns` và `overrun_tokens` trong `stop.budget`; lời gọi kế tiếp bị chặn. Bất biến `charged_tokens ≤ limit` được ghi là có điều kiện (`projection_overruns = 0`) trong [trace_schema.md §3.6](trace_schema.md#36-trần-token-budget-từ-phiên-bản-2). Pilot 1.2 có output tối đa 1.727 token, dưới `max_tokens = 2048`, nên đây là trường hợp hiếm.
+  - **L2 — `run_start` thiếu cấu hình ngân sách:** thêm `token_budget` và `token_budget_output_reserve` (giá trị đã resolve) vào `params`.
+- **Thử đột biến:** **16/17 bị phát hiện**: kiểm tra sau lời gọi (13–14 failure), bỏ `output_reserve` (20), đếm ký tự thay vì byte (1), bỏ system prompt (21), thiếu usage tính 0 (15), model lỗi không trừ ngân sách (2), không bắt riêng `BudgetExhaustedError` (15), ghi `error` thay vì `budget_exhausted` (3), `>` thành `>=` (4), bỏ khoản overhead 64 (21), bỏ qua reserve truyền vào (2), bỏ phát hiện overrun (2), chặn số tính bằng `min(actual, projection)` (2), `overrun_tokens` sai (2), `run_start` ghi reserve chưa resolve (1), `run_start` thiếu `token_budget` (2). Đột biến còn lại (lớp validate đầu chấp nhận `token_budget=True`) là **tương đương**: `TokenBudget.__init__` vẫn từ chối `bool` trước `run_start`.
+- **Quy trình:** test fail được commit trước code, đúng kế hoạch.
+- **Commit:** `dead0c3` chốt thiết kế và schema v2; `3d01ea3` test fail trước; **`f106cb4` — `Pipeline: enforce per-run token budget with pre-call check`**.
 
 #### 1.3.6 ⬜ Xác nhận baseline không đổi và ghi nhận
 - **Làm gì:**
