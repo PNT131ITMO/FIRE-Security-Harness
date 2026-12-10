@@ -298,6 +298,27 @@ Mỗi thư mục run có `manifest.json`, `summary.json`; replay còn có snapsh
 
 **Kết luận bước 1.2:** đã hoàn thành chọn config và đo độ lặp theo hai chế độ, giữ temperature 0 cho thí nghiệm. Hoàn thành bước này là hoàn thành phép đo và báo cáo bất đồng, không phải xác nhận Agnes hoặc toàn bộ FIRE tất định. Không đổi ngưỡng, prompt hoặc chọn lại mẫu theo kết quả trên.
 
+### 6.2. Smoke test 1.3.6
+
+Ngày chạy: **2026-12-10**. Run ID: **`20261210T135027050075Z`**; code tại **`9a2a8501f54ddbe8d5fce5485076fb4edaa16e6f`**, workspace sạch theo manifest. Chủ dự án chạy `venv\Scripts\python.exe -X utf8 -m scripts.eval.smoke_stage1`; kết quả được đối chiếu offline sau đó, không chạy lại API theo verdict. Báo cáo: [summary.json](../data/results/stage1_smoke_1_3_6/20261210T135027050075Z/summary.json), đã commit tại `43507c7`.
+
+Cả hai cấu hình dùng Agnes + Tavily, temperature 0, cùng `configs/eval/fire_eval_v1.yaml`. **A:** adapter legacy mặc định, không bật trần token, có observer. **B:** truyền tường minh `structured_search_fn`, `token_budget=100000`, reserve lấy từ `max_tokens=2048`, có observer. Nhãn gold chỉ dùng báo cáo, không đưa vào prompt.
+
+| Claim ID | Cấu hình | Verdict | Gold | Search thành công | No-search | Input / output token | Latency (giây) | Lỗi validator |
+|---|---|---|---|---|---|---|---|---|
+| 194775 | A | False | False | 1 | Không | 1.496 / 1.021 | 18,78 | 0 |
+| 194775 | B | True | False | 0 | Có | 571 / 639 | 5,71 | 0 |
+| 24080 | A | True | True | 1 | Không | 1.715 / 1.367 | 15,62 | 0 |
+| 24080 | B | True | True | 1 | Không | 1.959 / 993 | 17,54 | 0 |
+
+**Nghiệm thu S5.1–S5.7: đạt.** Bốn lượt đều trả verdict, không có lỗi API/pipeline, early stop hoặc usage thiếu. Mỗi cấu hình có ít nhất một search thành công (A: 2, B: 1), nên không dùng claim dự phòng. Trace phiên bản 2 hợp lệ và dựng lại kết quả khớp output pipeline. Documents của B có URL/rank, render khớp các text nối bằng `\n\n`; đã đọc lướt lượt `24080_B`, rank là 1, 2, 3 theo thứ tự Tavily. Có nguồn Fandom thuộc Alternative History: kiểm tra metadata không đồng nghĩa xác nhận chất lượng nguồn.
+
+Cả hai lượt B có `projection_overruns=0`, `estimated_calls=0`; charged token lần lượt là 1.210 và 2.952, dưới trần 100.000. Input thực không vượt cận trên và output không vượt 2.048. Tỷ số `input_upper_bound / input_tokens` trên **3 lời gọi LLM của B**: min **1,9509**, median **1,9965**, max **2,8373**. Quét artifact không phát hiện header HTTP hoặc chuỗi dạng API key. Kiểm tra offline trước run đạt **162/162 test**; golden và fixture không đổi.
+
+Manifest, `trace.jsonl` và `results.jsonl` nằm cùng thư mục với summary, bị Git ignore vì chứa prompt/nội dung web; chỉ summary được lưu trong Git. Hash config, hai prompt, sample và snapshot pip freeze trong manifest đã được đối chiếu với file hiện tại.
+
+**Giới hạn:** giao thức chỉ chọn **2–4 claim dev** gồm chính và dự phòng; lần này thực tế là **2 claim × 2 cấu hình = 4 lượt**, không phải 4 claim độc lập. Đây là kiểm tra tích hợp, **không đánh giá accuracy**, cải thiện bảo mật hoặc mức tăng chi phí giữa hai hệ thống. `194775_B` trả sai gold và không search vẫn được giữ nguyên trong báo cáo; không dùng bất đồng A/B để kết luận refactor làm đổi baseline. Agnes không tất định theo pilot §6.1; kết quả Tavily thay đổi theo thời gian và lần smoke này không dùng replay cố định evidence, nên không bảo đảm tái tạo query/verdict khi chạy lại. Các lượt smoke cũ và dry-run không được tính vào nghiệm thu này.
+
 ## 7. Giao thức pilot replay và live
 
 Runner: [scripts/eval/check_determinism.py](../scripts/eval/check_determinism.py). Đầu vào mặc định là `configs/eval/stage1_sample.json`: 20 claim paper_dev, 10 True / 10 False, seed lấy mẫu 42; không đọc paper_test. Nhãn gold chỉ dùng tính metric sau lượt chạy, không đưa vào prompt. Dùng `configs/eval/fire_eval_v1.yaml`, Agnes + Tavily, temperature 0 cho cả hai chế độ.
@@ -335,3 +356,49 @@ Tỷ lệ bộ ba đổi verdict chỉ dùng các claim có đủ 3 verdict hợ
 Runner bọc `retriever.call_search` bằng cache trong phạm vi mỗi lượt, gọi trực tiếp `verify_atomic_claim` và khôi phục hàm gốc khi kết thúc. Không thay chữ ký hoặc logic production của FIRE. `early_stop=true` chỉ khi decision module thực sự trả `_Early_Stop` do lặp query/evidence; trả verdict sớm khi đủ evidence không được đánh dấu như vậy. Hết bước hoặc hết retry cũng không phải cờ `_Early_Stop`. Wrapper chạy tuần tự; không dùng kiểu patch này cho nhiều lượt đồng thời trong một tiến trình.
 
 Đã kiểm tra dry-run, các ca ngoại tuyến cho replay/live, cache miss, early stop, no-search, tương thích prompt baseline và xuất 120 dòng JSONL bằng mock API. Sau đó đã chạy đủ 120 lượt API thật; kết quả và giới hạn diễn giải ở §6.1, bước 1.2 đã hoàn thành. Runner này chưa triển khai trần token toàn claim của harness giai đoạn 4, không nên dùng như runner thí nghiệm chính. Entry point cũ `check_repeatability.py` chuyển tiếp sang runner này để giữ tương thích lệnh module đã ghi trước đó.
+
+## 8. Thay đổi code sau commit thực thi baseline (1.3)
+
+Mốc lịch sử `97673c7` ở §3 được giữ nguyên. Giai đoạn 1.3 bổ sung lưới kiểm thử, structured evidence và các điểm nối phục vụ harness. **Không có thay đổi tới prompt, render search hoặc kết quả serialize của đường mặc định trong các ca baseline đã đóng băng**; bằng chứng là so sánh nguyên văn, không phải so verdict giữa hai lần gọi API thật. Các tùy chọn mới có hành vi riêng khi được bật; validation từ chối đầu vào sai trước khi bắt đầu lượt chạy.
+
+Bảng dưới ghi các commit mã nguồn, test và artifact liên quan từ `7adca02` đến bước 1.3.6. Các commit chỉ cập nhật ROADMAP/threat model được tra trong lịch sử Git; không thay đường thực thi.
+
+| Bước / commit | Các file thêm hoặc sửa chính | Ảnh hưởng tới hành vi mặc định |
+|---|---|---|
+| 1.3.1 — `7adca02` | `README.md`, `tests/__init__.py`, `tests/test_pipeline.py`, `tests/test_repeatability.py`, `tests/golden/pipeline_prompts.json` | Không; đóng băng 16 ca pipeline trước refactor |
+| 1.3.1 — `2214462`, `0618b06` | `README.md`, `tests/fixtures/search_responses.json`, `tests/test_retriever.py`, `tests/capture_retriever_golden.py`; golden request ban đầu được chuyển thành `tests/golden/retriever_outputs.json` | Không; đóng băng request và render retriever |
+| 1.3.1 — `0fb3fb1`, `f9ed090`, `9e1e849` | Golden pipeline/retriever, `tests/test_retriever.py`, capture script, fixture retriever, `docs/ROADMAP.md` | Không; thêm provenance, sửa hash CRLF/LF, phủ whitespace và CRLF nội bộ |
+| 1.3.1 — `31d738e` | `tests/golden/pipeline_prompts.json`, `tests/test_golden_sources.py` | Không; sửa metadata hash và kiểm tra nguồn lịch sử, không đổi cases pipeline |
+| 1.3.2 — `fccba5a` | `src/core/documents.py`, `tests/test_documents.py` | Không; thêm metadata có mặc định tương thích và `doc_id` |
+| 1.3.2 — `0bb77b2`, `d5c8180` | `src/core/retriever.py`, `tests/fixtures/search_documents.json`, `tests/test_search_documents.py` | Không; parse thành documents rồi render nguyên văn như trước |
+| 1.3.2 — `0bf8115` | Fixture/test structured documents, `docs/ROADMAP.md` | Không; kiểm tra position, metadata answerBox/KG |
+| 1.3.3 — `0a88c63`, `0e44be1` | `src/core/types.py`, `evidence_manager.py`, `decision_module.py`, `pipeline.py`; `tests/test_hooks.py`, `tests/test_pipeline.py` | Không; mặc định vẫn gọi legacy search, không seed, serialization cũ |
+| 1.3.4 — `56c73b3`, `3dba147` | `src/core/trace.py`, `pipeline.py`, `decision_module.py`, `verifier.py`; `tests/test_trace.py`, `tests/test_jsonl_trace.py`, `tests/test_pipeline.py` | Không; mặc định `observer=None`, không phát event, không sửa prompt |
+| 1.3.5 — `3d01ea3`, `f106cb4` | `src/core/budget.py`, `pipeline.py`, `types.py`, `trace.py`; `tests/test_budget.py`, `tests/test_trace.py` | Không; mặc định `token_budget=None`; trace khi bật dùng schema v2 |
+| 1.3.6 — `870d54e` | `scripts/eval/validate_trace.py`, `tests/test_validate_trace.py` | Không; validator offline, không sửa production |
+| 1.3.6 — `9a2a850` | `scripts/eval/smoke_stage1.py`, `tests/test_smoke_stage1.py` | Không; runner nghiệm thu riêng, không sửa CLI/runner pilot |
+| 1.3.6 — `43507c7` | `data/results/stage1_smoke_1_3_6/20261210T135027050075Z/summary.json` | Không; lưu kết quả API thật của code `9a2a850` |
+
+**Bằng chứng hồi quy:**
+
+- [Golden pipeline](../tests/golden/pipeline_prompts.json): **16 case**, so sánh nguyên văn danh sách prompt và kết quả, gồm retry, fallback, early stop, lỗi search và usage. Tắt ngân sách hoặc dùng trần rất lớn đều giữ nguyên các ca này.
+- [Golden retriever](../tests/golden/retriever_outputs.json): **18 case**, so sánh nguyên văn output và request, gồm payload, timeout và tên header; không ghi giá trị credential. Structured retrieval render ra chuỗi giống golden.
+- [test_golden_sources.py](../tests/test_golden_sources.py): kiểm tra hash LF của source tại `source_commit` được ghi trong golden, rồi đối chiếu nội dung đó với `7696485`. Test đọc nguồn lịch sử từ Git; không đòi source hiện tại có cùng hash sau refactor và không tái tạo cases golden.
+- Lệnh chuẩn `venv\Scripts\python.exe -X utf8 -m unittest discover -s tests` đạt **162/162 test** trước smoke thật. Các test observer/hooks và budget kiểm tra thêm hành vi opt-in; validator và dry-run được kiểm tra offline. Golden và fixture không có diff sau triển khai và nghiệm thu.
+
+**Tính năng chỉ bật khi truyền tường minh:**
+
+- `initial_searches`: đưa seed vào KNOWLEDGE; không tính seed vào history điều khiển, `max_steps` hoặc `retrieval_index`.
+- `search_fn`, gồm `structured_search_fn`: trả structured documents hoặc cho harness/defense thay retrieval; mặc định vẫn tra `retriever.call_search` lúc chạy, `documents=None`.
+- `observer`: nhận trace có thứ tự; `JsonlTraceObserver` ghi JSONL với `run_id`, tùy chọn lưu prompt. Observer không tham gia nội dung prompt.
+- `token_budget` và `token_budget_output_reserve`: kiểm tra ngân sách trước lời gọi; reserve mặc định lấy từ `rater.max_tokens` khi bật trần. Hết ngân sách raise `BudgetExhaustedError`, không chạy fallback tiếp. Usage thật vượt projection được giữ nguyên và gắn cờ; không tuyên bố trần tuyệt đối khi `projection_overruns > 0`.
+
+**Hash không đổi qua giai đoạn 1.3** (SHA-256 trên byte LF; đã đối chiếu giữa `7adca02`, code smoke `9a2a850` và manifest run thật):
+
+| File | SHA-256 |
+|---|---|
+| `src/prompts/query_or_answer.txt` | `1ebfac1feae3d5f8b1778b92974f16e744cec95e018e81089f2f901e6b3806ad` |
+| `src/prompts/final_answer.txt` | `9513a591c291b9ce137a9c6b43444ed6d6abcc8a2e2e8c3f189bcddde1f2999a` |
+| `configs/eval/fire_eval_v1.yaml` | `dbe6b0181d34d018c58fb719eb9021f13da10ebd326e5c2c003e68d970f80a38` |
+
+**Commit code chuẩn cho giai đoạn 4:** **`9a2a8501f54ddbe8d5fce5485076fb4edaa16e6f`**, chứa đầy đủ code 1.3 và runner/validator, là HEAD sạch được ghi trong manifest của lần smoke thật đạt tiêu chí. `43507c7` chỉ bổ sung summary, không đổi code. Các commit cập nhật tài liệu sau đó không thay mốc code đã nghiệm thu. Khi triển khai runner 4.4, dùng các điểm nối tường minh; không monkeypatch như runner pilot 1.2. Config eval có trần 100.000 sẽ được khóa riêng ở bước 5.4, không sửa config pilot này.
