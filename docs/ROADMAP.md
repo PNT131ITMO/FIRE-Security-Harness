@@ -16,7 +16,7 @@
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.2 xong; 1.3.3–1.3.6 (điểm nối, trace, ngân sách, xác nhận) chưa làm |
+| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.3 xong; 1.3.4 đã chốt phạm vi/schema trace, 1.3.4–1.3.6 (trace, ngân sách, xác nhận) chưa làm |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -139,12 +139,25 @@
 - **Xong khi:** toàn bộ golden cũ đạt khi không truyền tham số mới; test chứng minh seed có trong cả hai loại prompt nhưng không ở history/early stop/diverse prompt, không ăn max_steps hay dịch chỉ số; callback giả nhận đúng keyword/index và không gọi mạng, chỉ số reset khi đổi claim; legacy adapter vẫn bị patch đúng và documents=None; structured adapter trả đủ documents; callback sai kiểu bị bọc từ TypeError; serializer giữ thứ tự/schema legacy, ghi origin seeded/documents rỗng hoặc đầy đủ và doc_id; chấp nhận result được defense render khác documents. Chốt tài liệu chưa đồng nghĩa hoàn thành triển khai.
 
 #### 1.3.4 ⬜ Trace từng bước
+- **Phạm vi (chốt 2026-12-10):** chỉ thêm `observer=None` vào `verify_atomic_claim` và truyền nội bộ một `TraceEmitter` xuống `_UsageTrackingModel`, `decision_module`, `verifier`. Giữ `initial_searches`/`search_fn` của 1.3.3; chưa thêm `token_budget` (1.3.5). Không đổi giá trị trả về của `final_answer_or_next_search` và `must_get_final_answer`. Schema chi tiết: [trace_schema.md](trace_schema.md) (phiên bản 1).
+- **Quyết định thiết kế:**
+  - **T1 — năm loại sự kiện:** `run_start`, `llm_call` (phát ngay sau khi model trả về/raise, trước khi parse), `decision` (kết quả parse: `final_answer`/`search_request`/`early_stop`/`invalid`), `search` (agent search và seed), `stop` (đúng một lần, ở mọi lối ra). Tách `llm_call` và `decision` để không mất thông tin "LLM đã trả lời hợp lệ" khi search lỗi ngay sau đó.
+  - **T2 — mã lý do là enum cố định**, không phải chuỗi log: `decision.reason` (`no_json`, `not_exactly_one_action`, `invalid_final_answer`, `invalid_search_query`, `repeated_query`, `repeated_evidence`; ở prompt kết luận cuối: `no_json`, `search_query_in_final`, `invalid_final_answer`), `stop.reason` (`answer`, `fallback_answer`, `no_verdict`, `error`), `stop.fallback_reason` (`max_steps`, `no_steps`, `early_stop`, `decision_retries_exhausted`). `budget_exceeded` thuộc 1.3.5.
+  - **T3 — lưu toàn văn prompt** kèm `prompt_sha256`, vì giai đoạn 4 cần tìm chuỗi payload trong prompt để đo `attack_exposed_to_llm`. `JsonlTraceObserver(include_prompts=False)` chỉ bỏ toàn văn, giữ hash.
+  - **T4 — nguồn search:** sự kiện `search` ghi `origin` và tên `search_fn`; pipeline không biết live/cache/replay. Hàm cache/replay ở 4.2 tự phát `search_provenance` vào cùng observer.
+  - **T5 — observer là callable bất kỳ;** lỗi của observer lan ra ngoài và làm lượt chạy thất bại. Khi phát `stop(error)` trong nhánh xử lý lỗi, bọc riêng để lỗi gốc vẫn được giữ làm `__cause__`. Phong bì: `schema_version=1`, `event`, `seq` (từ 0, liên tục), `t` (giây từ đầu lượt, không giảm); `run_id` do observer gắn; mọi event serialize được JSON và không chứa API key/header.
+  - **T6 — runner pilot 1.2 giữ nguyên** để còn tái lập đúng phép đo; việc dùng observer thay monkeypatch chuyển sang runner mới ở [4.4](#44--chạy-hàng-loạt-scriptsevalrun_fire_evalpy).
 - **Làm gì:**
-  - Bước này mới thêm tham số `observer=None` vào pipeline/đường truyền cần thiết, cùng code phát sự kiện; giữ các tham số `initial_searches`/`search_fn` từ 1.3.3. Chưa thêm `token_budget`.
-  - `observer` nhận sự kiện có cấu trúc: `llm_call` (stage, sha256 prompt, raw response, usage, latency, hợp lệ hay không), `search` (retrieval_index, query yêu cầu, doc_id/hash từng tài liệu, nguồn: live/cache/replay/seeded), `stop` (answer / early_stop / max_steps / fallback / budget_exceeded / error).
-  - Cung cấp `JsonlTraceObserver` ghi ra file; mặc định `observer=None` không ghi gì.
-  - Runner 1.2 chuyển sang dùng observer thay cho monkeypatch (giữ file cũ làm lịch sử nếu cần tái lập đúng pilot).
-- **Xong khi:** một lượt chạy mock sinh trace đủ để tính lại verdict, số search, no-search, early stop và tổng token mà không cần dữ liệu khác.
+  - `src/core/trace.py`: `TraceEmitter` (no-op khi observer là `None`), hàm tóm tắt document (`doc_id`, url, title, rank, kind, provider, `text_sha256`, `text_chars`), `JsonlTraceObserver` (một dòng JSON/sự kiện, `flush` mỗi dòng, gắn `run_id`, `include_prompts`, context manager).
+  - `_UsageTrackingModel` phát `llm_call` (đo `latency_s`; nhánh lỗi phát `status=error` rồi raise lại); pipeline đặt `stage`/`step`/`attempt` trước mỗi lời gọi.
+  - `decision_module`/`verifier` nhận keyword `trace=None`, phát `decision` ở mọi nhánh và `search` quanh lời gọi `search_fn` (lỗi → `status=error` rồi raise lại).
+  - `pipeline` validate `observer`, phát `run_start`, một `search` cho mỗi seed (`retrieval_index=null`) và `stop` ở cả bốn lối ra; `fallback_reason` trong trace dùng enum T2 (nội dung log có thể giữ nguyên).
+- **Xong khi:**
+  - có observer thì cả 16 case golden pipeline vẫn cho prompt và kết quả giống hệt (observer không được làm đổi hành vi);
+  - chỉ từ trace dựng lại đúng verdict, số agent search, no-search, early stop và tổng token cho cả 16 case;
+  - cả bốn lối ra (`answer`, `fallback_answer`, `no_verdict`, `error`) có `stop` với lý do đúng; lỗi model và lỗi search đều có sự kiện tương ứng trước `stop(error)`;
+  - test riêng cho phong bì, mã lý do, seed/`retrieval_index`, documents, lỗi observer và `JsonlTraceObserver`; golden/fixture cũ không bị sửa;
+  - các đột biến chính đều bị test bắt (bỏ `llm_call` khi model lỗi, bỏ `stop` ở nhánh lỗi, index tính cả seed, sai mã lý do, usage tổng sai, `seq` không tăng, nuốt lỗi observer, observer làm đổi prompt).
 
 #### 1.3.5 ⬜ Trần token và retry ở temperature 0
 - **Làm gì:**
@@ -290,6 +303,7 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
   - Replay ngoại tuyến phải fail rõ khi cache miss, không tự gọi live. Nếu cần query mới cho search-time, capture trong pha riêng rồi khóa snapshot dùng chung; ghi manifest về phạm vi snapshot, không tuyên bố evidence giống nhau cho các query khác nhau.
   - Thêm **replay theo vị trí** cho phép thử có kiểm soát: mỗi claim có lịch evidence cố định, trả slot thứ n khi FIRE gọi search lần thứ n, bất kể query. Key `(snapshot_id, claim_id, retrieval_index)`; query thực tế vẫn được log nhưng không dùng để chọn evidence. Cặp clean/attacked và các hệ thống dùng cùng slot trước khi chèn payload/lọc defense. Đây là chế độ riêng, không giả làm kết quả phù hợp query hay thay thế live; xem [threat_model.md §7.6](threat_model.md#76-replay-theo-vị-trí-cho-bước-42).
   - Nếu hết slot, ghi `snapshot_exhausted`, không gọi live, không tái dùng slot cuối. Giữ nguyên quyết định no-search/dừng của FIRE; ghi riêng số slot thực sự đọc và mức tiếp xúc payload. Đối chứng clean–clean dùng cùng snapshot/vị trí và pipeline như các lượt attacked, chỉ bỏ payload; tính chi phí các lượt đối chứng vào 5.4.
+  - Hàm cache/replay là một `search_fn` theo hợp đồng 1.3.3 và tự phát sự kiện `search_provenance` (`retrieval_index`, `snapshot_id`, `captured_query`, `cache_hit`) vào cùng observer của lượt chạy; đặc tả sự kiện này bổ sung vào [trace_schema.md](trace_schema.md) (T4 của 1.3.4).
 - **Xong khi:** hai chế độ cache/replay được kiểm chứng; query replay không gọi live khi miss; positional replay trả đúng hash slot dù query đổi, có xử lý hết slot/no-search rõ ràng. Lọc domain và snapshot bất biến được kiểm chứng. Chưa hoàn thành bước này thì chưa chạy phép so sánh baseline/defense chính.
 
 ### 4.3 ⬜ Hai chế độ đưa context vào FIRE
@@ -303,7 +317,8 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
   - Lập kế hoạch độ chính xác/power theo tỷ lệ bất đồng đúng/sai giữa hai hệ thống từ dev. Với tỷ lệ bất đồng q và UtilityDrop kỳ vọng d, nửa độ rộng CI xấp xỉ `1,96 * sqrt((q - d²) / N)`. Ví dụ q=0,10 và d≈0: N=300 cho khoảng ±3,58 điểm phần trăm; N=1.500 cho ±1,60; N=2.000 cho ±1,39. Đây là xấp xỉ lập kế hoạch, không thay bootstrap chính thức hay bảo đảm kết luận đạt. Mục tiêu lập kế hoạch: power ít nhất 80% để cận trên CI 95% ≤ 0,02 dưới kịch bản d=0; dùng pilot/simulation để xác minh, kể cả tương quan giữa các biến thể cùng claim.
   - Với FPR, tính cỡ mẫu riêng cho từng nhóm benign bằng cận trên Wilson 95%. Ngay cả 0 false positive cũng cần ít nhất 381 tài liệu/nhóm để cận trên ≤ 1%; 3/600 cho cận trên khoảng 1,46%. Đủ số lượng không bảo đảm đạt nếu tỷ lệ lỗi thực tế cao. Tính theo đơn vị tài liệu, không đếm cửa sổ hoặc biến thể phụ thuộc như mẫu độc lập.
   - Hỗ trợ resume.
-  - Mỗi bản ghi output gồm: answer, searches, prompt hash, usage, latency, error.
+  - Dùng `observer` (`JsonlTraceObserver`, [trace_schema.md](trace_schema.md)) và `search_fn` của 1.3.3–1.3.4 thay cho monkeypatch; runner pilot `scripts/eval/check_determinism.py` giữ nguyên làm công cụ tái lập 1.2 (chuyển từ 1.3.4, quyết định T6).
+  - Mỗi bản ghi output gồm: answer, searches, prompt hash, usage, latency, error; trace đầy đủ ghi riêng theo `run_id`.
 - **Output:** `data/results/fire_eval/<run_id>/<track>.jsonl` và `run_manifest.json`.
 
 ### 4.5 ⬜ Tính chỉ số: `scripts/eval/compute_fire_metrics.py`
