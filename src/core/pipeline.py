@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from typing import Any, TYPE_CHECKING
 from dataclasses import replace
+from datetime import datetime, timezone
 import logging
+import hashlib
+import time
 
 from src.core.types import FinalAnswer, GoogleSearchResult, VerificationError
 from src.core import decision_module, evidence_manager, verifier
+from src.core.trace import TraceEmitter, callable_name, document_summary
 from src.utils.shared_config import validate_search_options
 
 if TYPE_CHECKING:
@@ -14,25 +18,47 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 class _UsageTrackingModel:
-    def __init__(self, model: Model):
+    def __init__(self, model: Model, trace: TraceEmitter | None = None):
         self.model = model
+        self.trace = trace
+        self.context = {'stage': 'decision', 'step': 1, 'attempt': 1}
+        self.call_index = 0
         self.usage = {'input_tokens': 0, 'output_tokens': 0, 'unreported_calls': 0}
 
     def generate(self, context:str) -> tuple[str, dict | None]:
+        self.call_index += 1
+        started = time.perf_counter()
         try:
             response, usage = self.model.generate(context)
-        except Exception:
+        except Exception as error:
+            latency = time.perf_counter() - started
             self.usage['unreported_calls'] += 1
+            self._emit_llm_call(context, None, None, latency, 'error', type(error).__name__)
             raise
-        
+        latency = time.perf_counter() - started
+        reported_usage = usage
         usage = usage or {}
 
         for key in ('input_tokens', 'output_tokens'):
             self.usage[key] += usage.get(key) or 0
         if any(usage.get(key) is None for key in ('input_tokens', 'output_tokens')):
             self.usage['unreported_calls'] += 1
-        
+        # Observer exceptions must not be handled as model failures above.
+        self._emit_llm_call(context, response, reported_usage, latency, 'ok', None)
         return response, usage
+
+    def _emit_llm_call(self, prompt, response, usage, latency, status, error_type):
+        if self.trace is None:
+            return
+        self.trace.emit(
+            'llm_call', call_index=self.call_index,
+            stage=self.context['stage'], step=self.context['step'], attempt=self.context['attempt'],
+            prompt=prompt, prompt_sha256=hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
+            response=response,
+            usage=None if usage is None else {key: usage[key] for key in
+                                             ('input_tokens', 'output_tokens') if key in usage},
+            latency_s=latency, status=status, error_type=error_type,
+        )
 
 def verify_atomic_claim(
     atomic_claim: str,
@@ -45,9 +71,12 @@ def verify_atomic_claim(
     num_searches: int = 3,
     initial_searches: list[GoogleSearchResult] | None = None,
     search_fn=None,
+    observer=None,
 ) -> tuple[FinalAnswer | None, dict[str, Any], dict[str, int]]:
     if search_fn is not None and not callable(search_fn):
         raise TypeError('search_fn must be None or callable.')
+    if observer is not None and not callable(observer):
+        raise TypeError('observer must be None or callable.')
     if not isinstance(atomic_claim, str) or not atomic_claim.split():
         raise ValueError('atomic_claim must be a non-empty string.')
     
@@ -75,16 +104,50 @@ def verify_atomic_claim(
             raise ValueError('Each initial search query must be a string (empty is allowed).')
         seeds.append(replace(seed, origin='seeded'))
     searches: list[GoogleSearchResult] = seeds + []
-    tracked_model = _UsageTrackingModel(rater)
+    trace = TraceEmitter(observer)
+    tracked_model = _UsageTrackingModel(rater, trace)
     LOGGER.info('Claim: %s', atomic_claim)
 
-    fallback_reason = 'maximum decision rounds reached' if max_steps else 'no retrieval rounds configured'
+    fallback_reason = None
+    stop_emitted = False
+
+    def emit_stop(reason, verdict=None, error_type=None):
+        nonlocal stop_emitted
+        # Mark before calling the observer: a failed terminal write must not
+        # cause a second stop event while handling the observer exception.
+        stop_emitted = True
+        trace.emit(
+            'stop', reason=reason, fallback_reason=fallback_reason,
+            verdict=verdict,
+            num_agent_searches=sum(search.origin == 'search' for search in searches),
+            num_seeds=len(seeds), usage=tracked_model.usage.copy(), error_type=error_type,
+        )
 
     try:
+        trace.emit(
+            'run_start', claim=atomic_claim,
+            params={'max_steps': max_steps, 'max_retries': max_retries,
+                    'tolerance': tolerance, 'diverse_prompt': diverse_prompt,
+                    'num_searches': num_searches},
+            search_type=search_type,
+            search_fn=callable_name(search_fn if search_fn is not None else decision_module.legacy_search_fn),
+            num_seeds=len(seeds), started_at=datetime.now(timezone.utc).isoformat(),
+        )
+        if observer is not None:
+            for seed in seeds:
+                trace.emit(
+                    'search', origin='seeded', retrieval_index=None, query=seed.query,
+                    search_fn=None, status='ok', error_type=None, latency_s=None,
+                    result_sha256=hashlib.sha256(seed.result.encode('utf-8')).hexdigest(),
+                    result_chars=len(seed.result),
+                    documents=None if seed.documents is None else
+                    [document_summary(doc) for doc in seed.documents],
+                )
         for step in range(max_steps):
             decision = None
 
             for attempt in range(max_retries + 1):
+                tracked_model.context = {'stage': 'decision', 'step': step + 1, 'attempt': attempt + 1}
                 LOGGER.info('\nStep %s/%s | decision attempt %s/%s, completed searches: %s',
                 step + 1, max_steps, attempt + 1, max_retries + 1, len(searches))
 
@@ -97,34 +160,49 @@ def verify_atomic_claim(
                     search_type=search_type,
                     num_searches=num_searches,
                     search_fn=search_fn,
+                    trace=trace,
                 )
                 if decision is not None:
                     break
             
             if isinstance(decision, FinalAnswer):
+                emit_stop('answer', verdict=decision.answer)
                 return decision, evidence_manager.build_search_dicts(searches), tracked_model.usage
             
             if isinstance(decision, GoogleSearchResult):
                 searches.append(decision)
             else:
-                fallback_reason = ('repeated query or evidence' if decision == '_Early_Stop'
-                                    else 'decision output retries exhausted.')
+                fallback_reason = ('early_stop' if decision == '_Early_Stop'
+                                    else 'decision_retries_exhausted')
                 break
+        else:
+            fallback_reason = 'max_steps' if max_steps else 'no_steps'
         
         LOGGER.info('\nFinal verification: %s.', fallback_reason)
 
         for attempt in range(max_retries + 1):
+            tracked_model.context = {'stage': 'final', 'step': None, 'attempt': attempt + 1}
             LOGGER.info('Final answer attempt %s/%s...', attempt + 1, max_retries + 1)
             final_answer, _ = verifier.must_get_final_answer(
                 atomic_fact=atomic_claim, searches=searches, model=tracked_model,
+                trace=trace,
             )
 
             if final_answer is not None:
                 LOGGER.info('Decision: final_answer = %s', final_answer.answer)
+                emit_stop('fallback_answer', verdict=final_answer.answer)
                 return final_answer, evidence_manager.build_search_dicts(searches), tracked_model.usage
             
             LOGGER.info('Invalid final answer; no binary verdict was returned.')
+        emit_stop('no_verdict')
     except Exception as error:
+        if not stop_emitted:
+            try:
+                emit_stop('error', error_type=type(error).__name__)
+            except Exception:
+                # T5: failure to report the terminal error must not replace
+                # the original model/search/observer exception as the cause.
+                LOGGER.exception('Observer failed while reporting stop(error).')
         raise VerificationError(
             f'{type(error).__name__}: {error}',
             searches=evidence_manager.build_search_dicts(searches),
