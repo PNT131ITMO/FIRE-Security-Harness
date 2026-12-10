@@ -112,6 +112,8 @@ Nguồn dữ liệu của search (live, cache, replay) **không** do pipeline gh
 
 ### 3.5. `stop` (pipeline, đúng một lần, là sự kiện cuối)
 
+Lỗi validate tham số được raise trước `run_start` và không phát sự kiện nào; mọi lượt đã phát `run_start` đều kết thúc bằng đúng một `stop`.
+
 | Trường | Ý nghĩa |
 |---|---|
 | `reason` | `answer` (trả lời trong vòng quyết định), `fallback_answer` (trả lời ở prompt kết luận cuối), `no_verdict` (hết lượt thử kết luận cuối), `error` |
