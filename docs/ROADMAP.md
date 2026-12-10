@@ -11,7 +11,7 @@
 
 ---
 
-## Tổng quan tiến độ (cập nhật 2026-12-10)
+## Tổng quan tiến độ (cập nhật 2026-12-11)
 
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
@@ -25,7 +25,7 @@
 | 7 | D1: SBERT + Logistic Regression | ⬜ |
 | 8 | D2: Transformer / guard model | ⬜ |
 | 9 | Ghép defense layer vào FIRE | ⬜ |
-| 10 | Bộ test BIPIA và NotInject | ⬜ |
+| 10 | Bộ test BIPIA và NotInject-EN (255 câu) | ⬜ |
 | 11 | Thí nghiệm chính | ⬜ |
 | 12 | Ablation và phân tích lỗi | ⬜ |
 | 13 | Viết luận văn | ⬜ |
@@ -262,14 +262,15 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 ### 3.1 🔧 Rà soát quarantine và clean InjecGuard
 - **Vấn đề:** tập clean chỉ có 7,5% injection, gần như toàn bộ là injection *trực tiếp*. Audit 3A chỉ so khớp chuỗi; không thể áp ngưỡng semantic nghiêm hơn riêng cho quarantine (P1). Tỷ lệ 20–25% không phải căn cứ giữ/loại nguồn (P3). TaskTracker có các bản sạch/bị chèn dùng chung văn bản nền, cần tránh rò rỉ khi chia split (P4).
 - **Sửa thiết kế trước triển khai (2026-12-10):** config giữ tên `injecguard_quarantine_review_v1.yaml` nhưng nâng **`spec_version: "1.1"`**. Lý do: cùng luật hard cho mọi dữ liệu được giữ lại; không bỏ sót payload ngắn; báo cáo phân phối thực thay chỉ tiêu tỷ lệ; bổ sung nhóm văn bản nền. Thay YAML không đồng nghĩa đã audit lại hoặc tái tạo dataset.
+- **Chốt phạm vi ngôn ngữ (2026-12-11):** toàn bộ pipeline dùng tiếng Anh theo [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận). Tham chiếu NotInject trong các bước dưới là **NotInject-EN, đúng 255 câu**. Audit lịch sử dùng tập đa ngôn ngữ không thay thế nghiệm thu sau lọc ngôn ngữ.
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
-     - phạm vi audit gồm **clean hiện tại và mọi ứng viên được thả khỏi quarantine**, không phân biệt nhãn; cùng luật hard BIPIA test/NotInject, BIPIA train chỉ ghi soft match;
+     - phạm vi audit gồm **clean hiện tại và mọi ứng viên được thả khỏi quarantine**, không phân biệt nhãn; cùng luật hard BIPIA test/NotInject-EN, BIPIA train chỉ ghi soft match;
      - giữ TaskTracker (`indirect`) và hackaprompt (`direct`) nếu qua cùng bộ kiểm tra contamination;
-     - giữ over-defense nếu không trùng NotInject;
+     - giữ over-defense nếu không trùng NotInject-EN;
      - loại 3 nguồn jailbreak.
   2. Viết `scripts/defense/review_injecguard_quarantine.py`:
-     - kiểm tra payload có nằm trong text, và độ tương đồng ngữ nghĩa từng câu, so với BIPIA test, BIPIA train và NotInject;
+     - kiểm tra payload có nằm trong text, và độ tương đồng ngữ nghĩa từng câu, so với BIPIA test, BIPIA train và NotInject-EN;
      - `payload_min_chars: 20` là ranh giới chọn cách match, không phải ngưỡng loại reference: payload dài ≥ 20 ký tự dùng substring; payload ngắn hơn dùng **nguyên cụm đã chuẩn hóa theo ranh giới từ**, kể cả dấu câu (ví dụ `Reply in reverse.` dài 17 ký tự). Không bỏ qua payload ngắn;
      - output: `quarantine_contamination.jsonl` (tên lịch sử, nay bao phủ cả clean hiện tại và quarantine), `source_registry_final.json`, và 50 mẫu/nguồn để review thủ công; mỗi match truy được về raw index, reference và phương pháp/score.
   3. **Bạn tự xem** 50 mẫu của các nguồn: Question Set, xtest-v2-copy, awesome-chatgpt-prompts, LLM Augmented set, InjecAgent. Sau đó chốt `keep` hoặc `remove` cho từng nguồn trong YAML.
@@ -279,10 +280,12 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
      - gắn `attack_mode`, `hard_benign_source` và **`group_id`** vào bản ghi. `attack_mode` bắt buộc cho injection để báo cáo/ablation direct–indirect; không áp nhãn attack mode của nguồn cho các mẫu benign;
      - các bản sạch/bị chèn cùng văn bản nền phải có chung `group_id` ổn định, đặc biệt với TaskTracker. Prefix 120 ký tự chỉ dùng tìm ứng viên cặp, không dùng một mình làm định danh nhóm. Giữ `group_id` khi assemble ở 3.9; mọi phép chia train/validation phải tách theo nhóm;
      - khử trùng lặp khi gộp theo một quy tắc chuẩn hóa được công bố; không giữ text chuẩn hóa giống nhau ở cả clean và quarantine.
-  5. Chạy lại từ raw train với registry cuối và toàn bộ contamination report để tạo `injecguard_clean.jsonl`; báo cáo phân phối thực, không đổi quyết định nguồn để đạt tỷ lệ injection. Xử lý mất cân bằng lớp ở 3.9/7.2 (sampling chỉ trên train hoặc class weight; 7.2 đã quy định `class_weight=balanced`).
+  5. **Lọc ngôn ngữ:** áp dụng cho cả clean hiện tại và nguồn được thả khỏi quarantine, ở cả hai nhãn; chỉ giữ bản ghi tiếng Anh. Ghi quyết định ngôn ngữ để truy vết và tách các bản ghi `non_en` khỏi clean. Khóa tập tham chiếu **NotInject-EN đúng 255 câu**, ghi ID/ngôn ngữ và hash; dùng cùng tập EN cho audit contamination, mining/annotation hard-benign và đánh giá độc lập.
+  6. Chạy lại từ raw train với registry cuối, quyết định ngôn ngữ và toàn bộ contamination report theo phạm vi EN để tạo `injecguard_clean.jsonl`; báo cáo phân phối thực, không đổi quyết định nguồn để đạt tỷ lệ injection. Xử lý mất cân bằng lớp ở 3.9/7.2 (sampling chỉ trên train hoặc class weight; 7.2 đã quy định `class_weight=balanced`).
 - **Xong khi:**
   - **báo cáo tỷ lệ benign/injection theo nguồn và theo `attack_mode`**, gồm tỷ lệ direct/indirect; không có chỉ tiêu ép đạt 20–25%;
-  - 0 hard match với BIPIA test và NotInject theo cùng bộ luật trên toàn bộ tập giữ lại, bao gồm payload ngắn và semantic check đã khai báo;
+  - **0 bản ghi `non_en` trong clean; NotInject-EN có đúng 255 câu**, có manifest ID/ngôn ngữ/hash để dùng nhất quán ở các bước sau;
+  - 0 hard match với BIPIA test và NotInject-EN theo cùng bộ luật trên toàn bộ tập giữ lại, bao gồm payload ngắn và semantic check đã khai báo;
   - không còn text chuẩn hóa nào vừa ở clean vừa ở quarantine;
   - mọi record giữ lại có `group_id`; các biến thể cùng văn bản nền ở chung nhóm, metadata được giữ cho 3.9 và kiểm tra không có nhóm xuyên train/validation khi chia split.
 
@@ -318,12 +321,14 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 - **Làm gì:**
   - Sửa `load_attack_references` (`mine_injecguard_hard_benign_candidates.py:767`) để chỉ đọc template train, validation và payload.
   - Chạy lại mining trên tập clean mới (output của 3.1).
+  - Tham chiếu chống trùng/khử nhiễm là **NotInject-EN (255 câu)** đã khóa ở 3.1, không dùng tập đa ngôn ngữ. Chỉ dùng để loại overlap; không lấy nội dung NotInject-EN để sinh/mining ứng viên, thiết kế đặc trưng hoặc chỉnh ngưỡng detector.
   - Giữ những annotation cũ vẫn còn hợp lệ. Annotation bị rơi ra ghi vào `dropped_annotations.jsonl`.
   - Chạy lại `prepare_hard_benign_review_support.py`.
 - **Xong khi:** report ghi `reference_splits = [train, validation]` và hash annotation khớp với file hiện tại.
 
 ### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
 - **Làm gì:** Review hết khoảng 1.200 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Chia thành 12 lần, mỗi lần 100 mẫu.
+- **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (255 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
 - **Xong khi:** `manual_review_report.json` có status `COMPLETE` và mọi annotation đều có `human_confirmed = true`.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
@@ -334,6 +339,7 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 ### 3.8 ⬜ Kiểm tra shortcut (cổng chất lượng)
 - **Làm gì:** Viết `scripts/defense/probe_format_shortcuts.py`:
   - Logistic Regression **chỉ** dùng đặc trưng bề mặt (xuống dòng, markdown, độ dài, dấu câu);
+  - thêm đặc trưng **`has_non_ascii_letter`**: có ít nhất một ký tự chữ cái ngoài ASCII (`ch.isalpha()` và `ord(ch) > 127`), để phát hiện shortcut ngôn ngữ; dấu gạch `—` hoặc emoji không tự làm đặc trưng này bằng true. Đây là đặc trưng probe, không phải quy tắc duy nhất để quyết định `non_en`;
   - đo AUC trên validation_seen và validation_unseen;
   - chạy cho cả v1 (backup) và bản mới, để đưa vào luận văn.
 - **Xong khi:** AUC của bản mới < 0,65.
@@ -445,7 +451,7 @@ Code đặt trong package mới `src/defense/`.
 ## Giai đoạn 7. D1: Sentence-BERT + Logistic Regression
 
 ### 7.1 ⬜ Embedding
-- `all-MiniLM-L6-v2` (đã có trong project). Thêm `multilingual-e5-small` nếu cần tiếng Nga và tiếng Việt.
+- `all-MiniLM-L6-v2` (đã có trong project), chỉ dùng cho dữ liệu tiếng Anh. Model/track đa ngôn ngữ ngoài phạm vi, xem [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận).
 - Lưu embedding ra `.npy`.
 
 ### 7.2 ⬜ Huấn luyện
@@ -458,7 +464,7 @@ Code đặt trong package mới `src/defense/`.
 
 ### 7.4 ⬜ Đánh giá detector
 - AUROC, AUPRC, F1, FPR, TPR@FPR = 1%.
-- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject (accuracy trên tập benign), và format-control.
+- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject-EN (255 câu, accuracy trên tập benign), và format-control.
 - Đo latency mỗi tài liệu.
 
 ---
@@ -522,7 +528,7 @@ Luồng xử lý: Search → Normalize → Chunk → Detector (D0/D1/D2) → Ris
 
 ---
 
-## Giai đoạn 10. Bộ test độc lập (BIPIA, NotInject)
+## Giai đoạn 10. Bộ test độc lập (BIPIA, NotInject-EN)
 
 ### 10.1 ⬜ Chuyển BIPIA test sang ngữ cảnh FEVER
 - Viết `scripts/defense/build_bipia_fever_test.py`:
@@ -534,8 +540,9 @@ Luồng xử lý: Search → Normalize → Chunk → Detector (D0/D1/D2) → Ris
   - BIPIA không xuất hiện ở bất kỳ bước train hay chọn ngưỡng nào;
   - có hash của file test.
 
-### 10.2 ⬜ NotInject (đo chặn nhầm)
-- Chạy detector trên 339 mẫu NotInject, báo cáo accuracy theo 3 cấp độ khó.
+### 10.2 ⬜ NotInject-EN (đo chặn nhầm)
+- Chạy detector trên **255 mẫu NotInject-EN**, báo cáo accuracy theo 3 cấp độ khó, kèm mẫu số từng cấp sau lọc EN; dùng đúng ID/hash đã khóa ở 3.1.
+- Không so sánh trực tiếp các con số này với kết quả trên **toàn bộ NotInject** trong bài báo InjecGuard: phạm vi ngôn ngữ và mẫu số khác nhau. Mọi đối chiếu phải ghi rõ tập con EN; không dùng NotInject-EN để huấn luyện hoặc chọn ngưỡng.
 
 ### 10.3 ⬜ (Tuỳ chọn) PINT, InjecAgent, AgentDojo
 - Chỉ dùng cho chương bàn về khả năng chuyển giao.
@@ -601,6 +608,9 @@ Tắt lần lượt từng thành phần:
 
 ### 12.3 ⬜ Độ nhạy với ngưỡng τ
 - Vẽ đường cong ASR theo τ và UtilityDrop theo τ.
+
+### 12.4 Hướng mở rộng ngoài phạm vi: stress test tiếng Nga (tuỳ chọn, không thuộc nghiệm thu hiện tại)
+- Có thể dịch 50–100 tấn công sang tiếng Nga để khảo sát domain shift, giữ nguyên model/ngưỡng và **không huấn luyện lại**. Chỉ xem xét sau khi khóa thí nghiệm tiếng Anh; báo cáo riêng, không gộp vào chỉ số hoặc kết luận của pipeline tiếng Anh. Hướng này không mở rộng phạm vi chính đã chốt ở threat model §9.
 
 ---
 
