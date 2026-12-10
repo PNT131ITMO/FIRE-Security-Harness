@@ -5,6 +5,54 @@
   "cases": [
     {
       "provider": "serper",
+      "case": "organic_position_mapping",
+      "query": "Example Bridge rank mapping",
+      "num_searches": 5,
+      "response": {"organic": [
+        {"position": 4, "link": "https://archive.example/four", "title": "Four", "snippet": "Position four."},
+        {"position": 7, "link": "https://archive.example/seven", "title": "Seven", "snippet": "Position seven."},
+        {"position": 0, "link": "https://archive.example/zero", "title": "Zero", "snippet": "Invalid zero position."},
+        {"position": true, "link": "https://archive.example/bool", "title": "Boolean", "snippet": "Invalid boolean position."},
+        {"position": "2", "link": "https://archive.example/string", "title": "String", "snippet": "Invalid string position."}
+      ]},
+      "expected_documents": [
+        {"text": "Position four.", "url": "https://archive.example/four", "title": "Four", "rank": 4, "kind": "organic"},
+        {"text": "Position seven.", "url": "https://archive.example/seven", "title": "Seven", "rank": 7, "kind": "organic"},
+        {"text": "Invalid zero position.", "url": "https://archive.example/zero", "title": "Zero", "rank": 3, "kind": "organic"},
+        {"text": "Invalid boolean position.", "url": "https://archive.example/bool", "title": "Boolean", "rank": 4, "kind": "organic"},
+        {"text": "Invalid string position.", "url": "https://archive.example/string", "title": "String", "rank": 5, "kind": "organic"}
+      ]
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_and_kg_metadata",
+      "query": "Example Bridge section metadata",
+      "num_searches": 3,
+      "response": {
+        "answerBox": {"answer": "Answer text.", "link": "https://answer.example/bridge", "title": "Answer title"},
+        "knowledgeGraph": {"title": "Graph title", "website": "https://graph.example/bridge", "type": "Bridge", "description": "Graph details."}
+      },
+      "expected_documents": [
+        {"text": "Answer text.", "url": "https://answer.example/bridge", "title": "Answer title", "rank": null, "kind": "answer_box"},
+        {"text": "Graph title: Bridge. Graph details.", "url": "https://graph.example/bridge", "title": "Graph title", "rank": null, "kind": "knowledge_graph"}
+      ]
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_and_kg_invalid_metadata",
+      "query": "Example Bridge section metadata with invalid URLs",
+      "num_searches": 3,
+      "response": {
+        "answerBox": {"answer": "Answer text.", "link": 123, "title": "Answer title"},
+        "knowledgeGraph": {"title": "Graph title", "website": 123, "type": "Bridge", "description": "Graph details."}
+      },
+      "expected_documents": [
+        {"text": "Answer text.", "url": "", "title": "Answer title", "rank": null, "kind": "answer_box"},
+        {"text": "Graph title: Bridge. Graph details.", "url": "", "title": "Graph title", "rank": null, "kind": "knowledge_graph"}
+      ]
+    },
+    {
+      "provider": "serper",
       "case": "organic_with_links",
       "query": "Example Bridge sources",
       "num_searches": 3,

@@ -63,6 +63,15 @@ class SearchDocumentsTests(unittest.TestCase):
     def test_serper_organic_with_links(self):
         self.check_case('serper/organic_with_links')
 
+    def test_serper_organic_position_mapping(self):
+        self.check_case('serper/organic_position_mapping')
+
+    def test_serper_answer_box_and_kg_metadata(self):
+        self.check_case('serper/answer_box_and_kg_metadata')
+
+    def test_serper_answer_box_and_kg_invalid_metadata(self):
+        self.check_case('serper/answer_box_and_kg_invalid_metadata')
+
     def test_serper_all_sections(self):
         self.check_case('serper/all_sections')
 
