@@ -99,7 +99,7 @@
 
 - **Sửa hash CRLF trong golden pipeline và chuẩn hoá checkout (2026-12-09):** 43 file có thuộc tính `eol=lf` vẫn được checkout dạng CRLF do `core.autocrlf=true`; đã ghi lại từ git dạng LF và đặt `core.autocrlf=false` cho repo. `tests/golden/pipeline_prompts.json` đã đổi 5 hash CRLF sang hash LF của nội dung commit (`evidence_manager.py`, `pipeline.py`, `verifier.py`, `query_generator.py`, `text_utils.py`), không sửa `cases`. Thêm `tests/test_golden_sources.py`: kiểm tra mọi `source_file_sha256` của hai golden khớp nội dung LF tại `source_commit` và nguồn đó trùng baseline `7696485`; test đọc từ git nên vẫn hợp lệ khi production đổi ở 1.3.2+. Thử đặt lại một hash CRLF → test fail. **34/34 test đạt.** 1.3.1 hoàn thành.
 
-#### 1.3.2 ⬜ Retriever trả về tài liệu có cấu trúc
+#### 1.3.2 ✅ Retriever trả về tài liệu có cấu trúc (hoàn thành 2026-12-10)
 - **Phạm vi:** chỉ sửa code production trong `src/core/retriever.py` và `src/core/documents.py`; có thể bổ sung test tương ứng. Chưa sửa `types.py`, `evidence_manager.py`, pipeline hoặc decision module.
 - **Làm gì:**
   - Dùng lại `EvidenceDocument` trong `src/core/documents.py` (bổ sung trường nếu thiếu): `text`, `url`, `title`, `rank`, `provider`, `query`, `raw` (phản hồi gốc của result), `doc_id` (hash ổn định của provider + url + text).
@@ -107,6 +107,10 @@
   - `render_documents` tái tạo đúng cách ghép hiện tại theo provider; tách riêng để defense sau này lọc danh sách tài liệu rồi mới render.
   - Chưa thêm `exclude_domains` ở bước này (thuộc 4.2), để baseline 1.1 không đổi.
 - **Xong khi:** test "render tương đương" đạt với các phản hồi Serper/Tavily mẫu lưu dạng fixture (không gọi API); golden test 1.3.1 vẫn đạt.
+- **Kết quả:** **56/56 test đạt** bằng `venv\Scripts\python.exe -X utf8 -m unittest discover -s tests`, gồm `test_golden_sources.py` đọc nguồn từ git. **18/18 case golden retriever** giữ nguyên output/lỗi, URL, payload, timeout và tên header; golden pipeline giữ nguyên prompt/kết quả. Bảy case metadata Serper/Tavily đạt, bao gồm R2 (không tạo document khi parts rỗng), R3 (rank không đánh lại sau lọc), cắt trước lọc và query sau postamble. Test riêng xác nhận renderer danh sách rỗng và `call_search` gọi đúng một nhánh structured search rồi render.
+- **Thử đột biến:** cả **5/5** bị phát hiện: renderer Tavily nối một LF (7 failure), tạo document khi parts rỗng (9), Tavily lọc trước khi cắt k (1), đánh lại rank sau lọc (1), bỏ thay LF bằng dấu cách trong answerBox snippet (7). Hoàn tác từng đột biến và khôi phục nguyên byte bản refactor chưa commit; sau đó 56/56 test lại đạt. Không sửa golden để làm test xanh.
+- **Commit:** `fccba5a` mở rộng `EvidenceDocument`; **`d5c8180` — `Retriever: parse provider responses into EvidenceDocument; render unchanged`** chứa refactor retriever cùng cập nhật test/fixture metadata. Phạm vi production 1.3.2 chỉ gồm `src/core/documents.py` và `src/core/retriever.py`; `types.py`, `evidence_manager.py`, pipeline và decision module không đổi. `GoogleSearchResult.documents` vẫn để 1.3.3 theo R1.
+- **Smoke test tùy chọn:** claim dev `209852`, Agnes + Tavily với config eval, CLI exit 0 trong 12,72 giây; 574 input / 653 output token. `no_search=true`, nên chỉ xác nhận CLI/model hoạt động, chưa xác nhận đường gọi API Tavily thật. Artifact: `data/results/stage1_smoke/20261210T062620Z/`; log đột biến: `data/results/stage1_mutations/20261210T062545Z/` (các thư mục kết quả bị Git ignore).
 
 #### 1.3.3 ⬜ Điểm nối cho seeded, cache, replay và defense
 - **Làm gì** (thay cho phần điểm nối ở 4.1):
