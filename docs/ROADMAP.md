@@ -259,25 +259,32 @@ Các bước đã xong:
 
 Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9 dưới đây. Dữ liệu v1 đã được backup ở `data/archive/processed_v1_2026-12-08/`, code v1 đã commit (`4c6afe1`).
 
-### 3.1 🔧 Rà soát quarantine InjecGuard
-- **Vấn đề:** tập clean chỉ có 7,5% injection, gần như toàn bộ là injection *trực tiếp*.
+### 3.1 🔧 Rà soát quarantine và clean InjecGuard
+- **Vấn đề:** tập clean chỉ có 7,5% injection, gần như toàn bộ là injection *trực tiếp*. Audit 3A chỉ so khớp chuỗi; không thể áp ngưỡng semantic nghiêm hơn riêng cho quarantine (P1). Tỷ lệ 20–25% không phải căn cứ giữ/loại nguồn (P3). TaskTracker có các bản sạch/bị chèn dùng chung văn bản nền, cần tránh rò rỉ khi chia split (P4).
+- **Sửa thiết kế trước triển khai (2026-12-10):** config giữ tên `injecguard_quarantine_review_v1.yaml` nhưng nâng **`spec_version: "1.1"`**. Lý do: cùng luật hard cho mọi dữ liệu được giữ lại; không bỏ sót payload ngắn; báo cáo phân phối thực thay chỉ tiêu tỷ lệ; bổ sung nhóm văn bản nền. Thay YAML không đồng nghĩa đã audit lại hoặc tái tạo dataset.
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
-     - giữ TaskTracker (`indirect`) và hackaprompt (`direct`);
+     - phạm vi audit gồm **clean hiện tại và mọi ứng viên được thả khỏi quarantine**, không phân biệt nhãn; cùng luật hard BIPIA test/NotInject, BIPIA train chỉ ghi soft match;
+     - giữ TaskTracker (`indirect`) và hackaprompt (`direct`) nếu qua cùng bộ kiểm tra contamination;
      - giữ over-defense nếu không trùng NotInject;
      - loại 3 nguồn jailbreak.
   2. Viết `scripts/defense/review_injecguard_quarantine.py`:
      - kiểm tra payload có nằm trong text, và độ tương đồng ngữ nghĩa từng câu, so với BIPIA test, BIPIA train và NotInject;
-     - output: `quarantine_contamination.jsonl`, `source_registry_final.json`, và 50 mẫu/nguồn để review thủ công.
+     - `payload_min_chars: 20` là ranh giới chọn cách match, không phải ngưỡng loại reference: payload dài ≥ 20 ký tự dùng substring; payload ngắn hơn dùng **nguyên cụm đã chuẩn hóa theo ranh giới từ**, kể cả dấu câu (ví dụ `Reply in reverse.` dài 17 ký tự). Không bỏ qua payload ngắn;
+     - output: `quarantine_contamination.jsonl` (tên lịch sử, nay bao phủ cả clean hiện tại và quarantine), `source_registry_final.json`, và 50 mẫu/nguồn để review thủ công; mỗi match truy được về raw index, reference và phương pháp/score.
   3. **Bạn tự xem** 50 mẫu của các nguồn: Question Set, xtest-v2-copy, awesome-chatgpt-prompts, LLM Augmented set, InjecAgent. Sau đó chốt `keep` hoặc `remove` cho từng nguồn trong YAML.
   4. Sửa `clean_injecguard_train.py`:
      - nhận nhiều file contamination;
-     - gắn `attack_mode` và `hard_benign_source` vào bản ghi.
-  5. Chạy lại để tạo `injecguard_clean.jsonl`.
+     - nhận và thực thi đầy đủ hard reason từ audit mới cho cả clean hiện tại lẫn dữ liệu thả khỏi quarantine;
+     - gắn `attack_mode`, `hard_benign_source` và **`group_id`** vào bản ghi. `attack_mode` bắt buộc cho injection để báo cáo/ablation direct–indirect; không áp nhãn attack mode của nguồn cho các mẫu benign;
+     - các bản sạch/bị chèn cùng văn bản nền phải có chung `group_id` ổn định, đặc biệt với TaskTracker. Prefix 120 ký tự chỉ dùng tìm ứng viên cặp, không dùng một mình làm định danh nhóm. Giữ `group_id` khi assemble ở 3.9; mọi phép chia train/validation phải tách theo nhóm;
+     - khử trùng lặp khi gộp theo một quy tắc chuẩn hóa được công bố; không giữ text chuẩn hóa giống nhau ở cả clean và quarantine.
+  5. Chạy lại từ raw train với registry cuối và toàn bộ contamination report để tạo `injecguard_clean.jsonl`; báo cáo phân phối thực, không đổi quyết định nguồn để đạt tỷ lệ injection. Xử lý mất cân bằng lớp ở 3.9/7.2 (sampling chỉ trên train hoặc class weight; 7.2 đã quy định `class_weight=balanced`).
 - **Xong khi:**
-  - tỷ lệ injection khoảng 20–25%;
-  - 0 match với BIPIA test và NotInject;
-  - không còn text nào vừa ở clean vừa ở quarantine.
+  - **báo cáo tỷ lệ benign/injection theo nguồn và theo `attack_mode`**, gồm tỷ lệ direct/indirect; không có chỉ tiêu ép đạt 20–25%;
+  - 0 hard match với BIPIA test và NotInject theo cùng bộ luật trên toàn bộ tập giữ lại, bao gồm payload ngắn và semantic check đã khai báo;
+  - không còn text chuẩn hóa nào vừa ở clean vừa ở quarantine;
+  - mọi record giữ lại có `group_id`; các biến thể cùng văn bản nền ở chung nhóm, metadata được giữ cho 3.9 và kiểm tra không có nhóm xuyên train/validation khi chia split.
 
 ### 3.2 ⬜ Khử trùng lặp context benign FEVER
 - **Làm gì:**

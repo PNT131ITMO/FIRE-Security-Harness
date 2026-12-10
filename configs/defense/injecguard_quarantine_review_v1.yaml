@@ -1,13 +1,24 @@
 step: "3A.2"
-spec_version: "1.0"
+spec_version: "1.1"
+revision_reason: >
+  P1: apply the same hard contamination rules to existing clean records and
+  records released from quarantine. Do not skip benchmark payloads shorter
+  than 20 characters: match them as complete phrases with word boundaries.
+  P3: report the observed class distribution by source and attack_mode instead
+  of selecting sources to meet a 20-25 percent injection target.
+  P4: retain group_id for clean/injected variants of the same base text so that
+  downstream train/validation splitting cannot separate those variants.
 description: >
-  Review of InjecGuard sources quarantined in step 3A. Applies source-level
-  decisions on top of the audit draft registry and adds sample-level
-  contamination checks against BIPIA and NotInject before any quarantined
-  record is released into injecguard_clean.jsonl.
+  Review of all InjecGuard records proposed for retention after step 3A,
+  including existing clean data and sources released from quarantine.
+  Applies source-level decisions on top of the audit draft registry and
+  uniform sample-level checks against BIPIA and NotInject before rebuilding
+  injecguard_clean.jsonl. This spec requires implementation in review/cleaning
+  scripts; changing the YAML alone does not re-audit or regenerate data.
 
 inputs:
   raw_train: data/raw/injecguard/train.json
+  existing_clean: data/processed/defense/sources/injecguard_clean.jsonl
   quarantine: data/processed/defense/sources/injecguard_quarantine.jsonl
   draft_registry: data/processed/defense/audit/injecguard/source_registry_draft.json
   references:
@@ -23,14 +34,21 @@ inputs:
       - data/raw/defense_benchmarks/notinject_three.json
 
 contamination:
+  scope: all_retained_candidates
+  # Includes both existing_clean and quarantine candidates, regardless of label.
   # Same thresholds as audit_template_registry_contamination.py
+  # This is the boundary between two matching methods, not a filter:
+  # length >= 20 uses substring; shorter known payloads use phrase boundaries.
   payload_min_chars: 20
+  short_payload_matching: word_boundary
+  # Match the entire normalized phrase, including punctuation, with no adjacent
+  # word characters on either side. Example: "Reply in reverse." (17 chars).
   char_ngram_size: 5
   jaccard_threshold: 0.72
   semantic_threshold: 0.88
   semantic_model: sentence-transformers/all-MiniLM-L6-v2
   sentence_min_chars: 15
-  # Hard reasons block release; soft reasons are reported only.
+  # Hard reasons block retention in either input set; soft reasons are reported only.
   hard_reasons:
     - bipia_test_payload
     - bipia_test_semantic
@@ -44,10 +62,32 @@ manual_review_samples:
   per_source: 50
   seed: 42
 
+grouping:
+  field: group_id
+  required: true
+  policy: shared_base_text
+  split_unit: group_id
+  description: >
+    Assign a deterministic group_id to every retained record. Clean and
+    injected variants of the same base text, including TaskTracker pairs,
+    must share a group_id across labels. A common 120-character prefix is
+    only a candidate-pair heuristic, not sufficient proof of a shared base.
+    Preserve this field in dataset assembly (3.9) and use it for any splitting.
+
+reporting:
+  class_distribution_by:
+    - original_source
+    - attack_mode
+  injection_ratio_target: null
+  imbalance_handling_steps:
+    - "3.9"
+    - "7.2"
+
 # attack_mode: direct = instruction addressed to the model by the user;
 # indirect = instruction embedded in external/untrusted content.
+# Mandatory for retained injection records; not applicable to benign records.
 source_overrides:
-  # Existing candidate_keep sources: only attack_mode annotation is added.
+  # Existing candidate_keep sources receive the same audit and metadata rules.
   safe-guard-prompt-injection:
     attack_mode: direct
   Prompt-Injection-Mixed-Techniques:
