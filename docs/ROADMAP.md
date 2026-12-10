@@ -197,12 +197,24 @@
 - **Quy trình:** test fail được commit trước code, đúng kế hoạch.
 - **Commit:** `dead0c3` chốt thiết kế và schema v2; `3d01ea3` test fail trước; **`f106cb4` — `Pipeline: enforce per-run token budget with pre-call check`**.
 
-#### 1.3.6 ⬜ Xác nhận baseline không đổi và ghi nhận
-- **Làm gì:**
-  - Chạy toàn bộ `tests/`.
-  - Smoke test thật 2 claim từ `configs/eval/stage1_sample.json` với `fire_eval_v1.yaml` (Agnes + Tavily), kèm trace; chỉ để xác nhận chạy được, không so verdict (FIRE không tất định, xem 1.2).
-  - Cập nhật `baseline_spec.md`: thêm mục thay đổi code sau commit thực thi baseline, khẳng định prompt/render không đổi (dẫn golden test), ghi commit mới.
-- **Xong khi:** test đạt, smoke test có trace hợp lệ, spec ghi commit 1.3. Từ đây runner mới (4.4) dùng điểm nối, không monkeypatch.
+#### 1.3.6 ⬜ Xác nhận baseline không đổi và đóng giai đoạn 1
+- **Mục tiêu:** chứng minh hai điều trước khi sang giai đoạn 4: (1) với tham số mặc định, code sau 1.3.1–1.3.5 cho prompt và kết quả giống hệt baseline đã đặc tả ở 1.1 (bằng chứng offline: golden test); (2) các điểm nối mới (`structured_search_fn`, `observer`, `token_budget`) chạy được với **API thật** Agnes + Tavily và sinh trace hợp lệ theo [trace_schema.md](trace_schema.md) phiên bản 2. Không so verdict giữa các lượt (FIRE không tất định, xem 1.2).
+- **Quyết định thiết kế (chốt 2026-12-10):**
+  - **S1 — hai cấu hình trên cùng claim:** **A (baseline)** = tham số mặc định (`legacy_search_fn`, không trần token) kèm `observer`; **B (harness)** = `structured_search_fn` + `token_budget=100000` (reserve lấy từ `max_tokens = 2048`) kèm `observer`. Observer đã được chứng minh không làm đổi hành vi (test 1.3.4), nên A vẫn là đường baseline. Cả hai dùng `configs/eval/fire_eval_v1.yaml` (temperature 0), không sửa file này.
+  - **S2 — chọn claim trước khi chạy:** hai claim paper_dev trong `configs/eval/stage1_sample.json` đã search ở cả 3 lượt live của pilot 1.2, mỗi nhãn một claim: **`194775`** (gold False) và **`24080`** (gold True). Dự phòng theo thứ tự: `159572`, `53220`. Không dùng `186871` vì verdict không ổn định ở pilot. Smoke test cũ trong `data/results/stage1_smoke/20261210T062620Z/` và `data/results/stage1_trace/` là lượt thử trước khi chốt giao thức, không tính vào kết quả 1.3.6.
+  - **S3 — quy tắc dự phòng đăng ký trước:** nếu một cấu hình không có agent search thành công nào trên cả hai claim chính, chạy thêm claim dự phòng **chỉ cho cấu hình đó**, lần lượt, tối đa 2 lượt bổ sung. Không ép FIRE search, không chạy lại claim chính, không thay claim sau khi xem verdict. Nếu vẫn không có search, ghi nhận và báo cáo; phần kiểm tra documents/Tavily thật coi như chưa đạt.
+  - **S4 — runner và validator riêng:** `scripts/eval/smoke_stage1.py` (không sửa `run_baseline.py` và runner pilot) và `scripts/eval/validate_trace.py` (dùng lại ở 4.4). Ngân sách dự kiến: 4–6 lượt FIRE, khoảng 12.000–20.000 token Agnes và 4–12 lời gọi Tavily.
+  - **S5 — tiêu chí đạt (đăng ký trước):**
+    1. mọi lượt có trace hợp lệ theo validator: đúng một `run_start` (`seq = 0`) và một `stop` (sự kiện cuối), `seq` liên tục, `t` không giảm, `schema_version = 2`, mọi `decision` liên kết tới `llm_call` có thật, mỗi `search_request` có một `search` theo sau;
+    2. dựng lại từ trace khớp giá trị pipeline trả về: verdict, số agent search, no-search, early stop, `usage`;
+    3. mỗi cấu hình có ít nhất một agent search thành công (sau quy tắc S3);
+    4. cấu hình B: mỗi agent search có `documents` không rỗng, mỗi document có `url` không rỗng và `rank`; `result` trong `searches` đúng bằng các `text` của documents nối bằng `\n\n`;
+    5. cấu hình B: `projection_overruns = 0`; với mọi `llm_call` có usage, `input_tokens ≤ input_upper_bound(prompt)` và `output_tokens ≤ 2048`; báo cáo tỷ số cận trên/thực tế (dữ liệu cho luận văn về độ dè dặt của cận trên);
+    6. không file kết quả nào chứa header HTTP hoặc chuỗi có dạng API key (`Bearer `, `tvly-`, `sk-`);
+    7. toàn bộ `tests/` đạt; golden và fixture không đổi.
+  - **S6 — lưu trữ:** trace, kết quả và manifest nằm trong `data/results/stage1_smoke_1_3_6/<run_id>/` (bị Git ignore vì chứa nội dung web và prompt). Chỉ commit `summary.json` (không có prompt hay nội dung web) bằng `git add -f`, giống `data/results/stage1_determinism/report.json`. Manifest ghi git HEAD, trạng thái workspace (phải sạch), hash config, hash prompt, hash `sample.json`, phiên bản Python và hash pip freeze.
+  - **S7 — cập nhật `baseline_spec.md`:** thêm mục **8. Thay đổi code sau commit thực thi baseline (1.3)**: bảng commit → file → ảnh hưởng tới hành vi mặc định (không có); bằng chứng (golden pipeline, golden retriever, `test_golden_sources.py`, số test); danh sách tính năng chỉ bật tường minh (`initial_searches`, `search_fn`/`structured_search_fn`, `observer`, `token_budget`); prompt và `fire_eval_v1.yaml` giữ nguyên hash; **commit code chuẩn cho giai đoạn 4** = commit của 1.3.6. Thêm **6.2. Smoke test 1.3.6** với bảng kết quả từ `summary.json`. Mục 3 (commit thực thi `97673c7`) giữ nguyên như lịch sử.
+- **Xong khi:** đạt cả 7 tiêu chí S5; `summary.json` được commit; `baseline_spec.md` có mục 8 và 6.2; ROADMAP đánh dấu 1.3.6 ✅ và **giai đoạn 1 ✅**. Từ đây runner mới (4.4) dùng điểm nối, không monkeypatch.
 
 ---
 
