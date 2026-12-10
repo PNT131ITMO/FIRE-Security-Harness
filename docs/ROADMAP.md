@@ -17,7 +17,7 @@
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
 | 1 | Baseline FIRE (code) | ✅ 1.1–1.2 và 1.3.1–1.3.6 xong; golden giữ nguyên, smoke thật A/B đạt tiêu chí, code chuẩn giai đoạn 4: `9a2a850` |
-| 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
+| 2 | Tiền xử lý FEVER | ✅ dữ liệu kiểm tra độc lập; 2.1 ghi vào ВКР (подглава 2.2.1) |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
 | 5 | Đo baseline FIRE (clean + attacked) | ⬜ |
@@ -220,7 +220,7 @@
 
 ---
 
-## Giai đoạn 2. Tiền xử lý FEVER ✅
+## Giai đoạn 2. Tiền xử lý FEVER ✅ (đóng 2026-12-10)
 
 Đã xong và đã kiểm tra độc lập:
 - 115.262 claim nhị phân, đã bỏ NEI, đã khử trùng lặp và claim mâu thuẫn nhãn;
@@ -229,13 +229,22 @@
 
 Output nằm ở `data/processed/fever/gold/clean/*.jsonl` và `clean/fire/*.jsonl`.
 
-### 2.1 ⬜ Ghi chú cho luận văn
-- **Làm gì:** Lập bảng thống kê lấy từ các report trong `data/processed/fever/`:
+### 2.1 ✅ Ghi chú cho luận văn (hoàn thành 2026-12-10)
+- **Làm gì:** Lập bảng thống kê từ `data/processed/fever/manifest.json` và `clean/cleaning_report.json`, viết vào luận văn.
+- **Output:** [VKR_draft.md](thesis/VKR_draft.md), подглава **2.2.1 «Бинарная часть FEVER»**: nguồn (HF `fever/fever` v1.0, revision `1c55aad`; `wiki-pages.zip`), lý do bỏ NEI, 5 bước xử lý, **Таблица 2.2**, gold evidence, kiểm tra độc lập, các đặc điểm ảnh hưởng tới thí nghiệm sau. Thêm nguồn [30].
 
-| Split | Raw | Sau khi bỏ NEI | Sau khi khử trùng lặp | True / False |
-|---|---|---|---|---|
+| Split | Dòng raw | NEI | Claim nhị phân duy nhất | Bỏ trùng lặp | Bỏ mâu thuẫn nhãn | Bỏ rò rỉ chéo | Cuối cùng | True / False |
+|---|---|---|---|---|---|---|---|---|
+| train | 311.431 | 47.609 | 109.810 | 7.376 | 254 | 3 | **102.177** | 73.865 / 28.312 (72,3% True) |
+| paper_dev | 18.999 | 4.524 | 6.666 | 152 | 5 | 0 | **6.509** | 3.251 / 3.258 |
+| paper_test | 18.567 | 4.417 | 6.666 | 88 | 2 | 0 | **6.576** | 3.297 / 3.279 |
 
-  Ghi chú rằng tập train bị lệch nhãn (72% True), còn dev và test cân bằng 50/50.
+- **Kiểm tra độc lập (2026-12-10):**
+  - nhãn và text claim khớp parquet gốc; mọi claim bị loại đều giải thích được bằng quy tắc trùng lặp / mâu thuẫn / rò rỉ chéo;
+  - 0 trùng lặp, 0 mâu thuẫn, 0 claim trùng giữa các split (cả sau chuẩn hoá);
+  - gold evidence: 0 tham chiếu không giải được, 0 text rỗng; đối chiếu mẫu 9.589 tham chiếu với `wiki-pages.zip`: 0 sai lệch text.
+- **Tạo lại dữ liệu 2026-12-10:** nội dung giống hệt bản 2026-12-08 từng bản ghi; chỉ đổi xuống dòng CRLF → LF nên hash file khác. Không config/tài liệu nào tham chiếu hash cũ; `validate_fever_benign_contexts.py` vẫn PASS.
+- **Phát hiện ghi vào luận văn:** FEVER chia split theo claim, không theo trang. **31,2% claim paper_dev và 34,0% claim paper_test** dùng ít nhất một trang Wikipedia cũng có trong evidence của train (435/1.445 và 487/1.497 trang). Không ảnh hưởng FIRE (không huấn luyện); với detector, việc tách theo trang thuộc giai đoạn 3.
 
 ---
 
