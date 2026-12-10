@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "provenance": "Hand-written synthetic metadata fixtures; no real API responses.",
+  "contract": "One document per contributing section/result. Serper kinds: answer_box, knowledge_graph, organic. Tavily kind: result. Synthetic sections have rank null; ranked results retain their original 1-based position. Limit results before skipping empty text. No document for a section without valid text (R2); do not renumber after skipping (R3).",
+  "cases": [
+    {
+      "provider": "serper",
+      "case": "organic_with_links",
+      "query": "Example Bridge sources",
+      "num_searches": 3,
+      "response": {"organic": [
+        {"link": "https://first.example/bridge", "title": "First source", "position": 1, "snippet": "  First snippet.  \n"},
+        {"link": "https://second.example/bridge", "title": "Attributes only", "position": 2, "attributes": {"Year": "1990", "Status": "Open"}},
+        {"link": "https://third.example/bridge", "title": "No usable evidence", "position": 3}
+      ]},
+      "expected_documents": [
+        {"text": "  First snippet.  \n", "url": "https://first.example/bridge", "title": "First source", "rank": 1, "kind": "organic"},
+        {"text": "Year: 1990. Status: Open.", "url": "https://second.example/bridge", "title": "Attributes only", "rank": 2, "kind": "organic"}
+      ]
+    },
+    {
+      "provider": "serper",
+      "case": "all_sections",
+      "query": "Example Bridge complete response",
+      "num_searches": 2,
+      "response": {
+        "answerBox": {"answer": "1990", "snippet": "First\nanswer.", "snippetHighlighted": ["Highlighted answer."]},
+        "knowledgeGraph": {"title": "Example Bridge", "type": "Bridge", "description": "Synthetic landmark.", "attributes": {"Opened": "1990"}},
+        "organic": [
+          {"link": "https://archive.example/one", "title": "Archive one", "position": 1, "snippet": "Organic one.", "attributes": {"Year": "1990"}},
+          {"link": "https://archive.example/two", "title": "Archive two", "position": 2, "snippet": "Organic two."}
+        ]
+      },
+      "expected_documents": [
+        {"text": "1990 First answer. Highlighted answer.", "url": "", "title": "", "rank": null, "kind": "answer_box"},
+        {"text": "Example Bridge: Bridge. Synthetic landmark. Example Bridge Opened: 1990.", "url": "", "title": "Example Bridge", "rank": null, "kind": "knowledge_graph"},
+        {"text": "Organic one. Year: 1990.", "url": "https://archive.example/one", "title": "Archive one", "rank": 1, "kind": "organic"},
+        {"text": "Organic two.", "url": "https://archive.example/two", "title": "Archive two", "rank": 2, "kind": "organic"}
+      ]
+    },
+    {
+      "provider": "serper",
+      "case": "answer_box_no_valid_parts",
+      "query": "Example Bridge invalid answer box",
+      "num_searches": 3,
+      "response": {"answerBox": {"answer": 42}},
+      "expected_documents": []
+    },
+    {
+      "provider": "serper",
+      "case": "organic_over_k",
+      "query": "Example Bridge result limit",
+      "num_searches": 3,
+      "response": {"organic": [
+        {"link": "https://archive.example/1", "title": "One", "position": 1, "snippet": "First."},
+        {"link": "https://archive.example/2", "title": "Two", "position": 2, "snippet": "Second."},
+        {"link": "https://archive.example/3", "title": "Three", "position": 3, "snippet": "Third."},
+        {"link": "https://archive.example/4", "title": "Four", "position": 4, "snippet": "Excluded fourth."},
+        {"link": "https://archive.example/5", "title": "Five", "position": 5, "snippet": "Excluded fifth."}
+      ]},
+      "expected_documents": [
+        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "organic"},
+        {"text": "Second.", "url": "https://archive.example/2", "title": "Two", "rank": 2, "kind": "organic"},
+        {"text": "Third.", "url": "https://archive.example/3", "title": "Three", "rank": 3, "kind": "organic"}
+      ]
+    },
+    {
+      "provider": "tavily",
+      "case": "with_urls",
+      "query": "Example Bridge Đà Nẵng sources",
+      "num_searches": 3,
+      "response": {"results": [
+        {"url": "https://archive.example/first", "title": "First source", "score": 0.9, "content": "  # Đà Nẵng — first.  \n"},
+        {"url": "https://archive.example/second", "title": "Second source", "score": 0.8, "content": "Second.\r\n  Indented line.  \r\nLast."},
+        {"url": "https://archive.example/third", "title": "Third source", "score": 0.7, "content": "Third."}
+      ]},
+      "expected_documents": [
+        {"text": "# Đà Nẵng — first.", "url": "https://archive.example/first", "title": "First source", "rank": 1, "kind": "result"},
+        {"text": "Second.\r\n  Indented line.  \r\nLast.", "url": "https://archive.example/second", "title": "Second source", "rank": 2, "kind": "result"},
+        {"text": "Third.", "url": "https://archive.example/third", "title": "Third source", "rank": 3, "kind": "result"}
+      ]
+    },
+    {
+      "provider": "tavily",
+      "case": "skip_middle",
+      "query": "Example Bridge skip empty middle",
+      "num_searches": 3,
+      "response": {"results": [
+        {"url": "https://archive.example/1", "title": "One", "score": 0.9, "content": "First."},
+        {"url": "https://archive.example/2", "title": "Empty two", "score": 0.8, "content": " \n "},
+        {"url": "https://archive.example/3", "title": "Three", "score": 0.7, "content": "Third."}
+      ]},
+      "expected_documents": [
+        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "result"},
+        {"text": "Third.", "url": "https://archive.example/3", "title": "Three", "rank": 3, "kind": "result"}
+      ]
+    },
+    {
+      "provider": "tavily",
+      "case": "over_k",
+      "query": "Example Bridge truncate before filtering",
+      "num_searches": 2,
+      "response": {"results": [
+        {"url": "https://archive.example/1", "title": "One", "score": 0.9, "content": "First."},
+        {"url": "https://archive.example/2", "title": "Empty two", "score": 0.8, "content": ""},
+        {"url": "https://archive.example/3", "title": "Three", "score": 0.7, "content": "Excluded third."},
+        {"url": "https://archive.example/4", "title": "Four", "score": 0.6, "content": "Excluded fourth."},
+        {"url": "https://archive.example/5", "title": "Five", "score": 0.5, "content": "Excluded fifth."}
+      ]},
+      "expected_documents": [
+        {"text": "First.", "url": "https://archive.example/1", "title": "One", "rank": 1, "kind": "result"}
+      ]
+    }
+  ]
+}
