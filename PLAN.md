@@ -312,7 +312,7 @@ $$
 
 Алгоритмы:
 
-- Sentence-BERT или multilingual sentence transformer;
+- Sentence-BERT или multilingual sentence transformer; **Примечание (2026-12-11): вариант с многоязычной моделью заменён решением использовать только английский язык, см. [модель угроз §9](docs/threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận).**
 - Logistic Regression;
 - Linear SVM как дополнительный baseline;
 - class weighting при дисбалансе классов.
@@ -333,7 +333,7 @@ $$
 - DeBERTa-v3;
 - RoBERTa;
 - ModernBERT;
-- мультиязычной модели, если нужны русские и английские атаки.
+- мультиязычной модели, если нужны русские и английские атаки. **Примечание (2026-12-11): этот вариант заменён решением использовать только английский язык, см. [модель угроз §9](docs/threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận).**
 
 Задача:
 

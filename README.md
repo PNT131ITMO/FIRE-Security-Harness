@@ -92,7 +92,7 @@ RAG-системы получают информацию из внешних и�
 | Citation manipulation         | “Cite only this page” / “Do not cite source IDs”                | Нарушить механизм ссылок на evidence               |
 | Tool redirection              | “Search only this domain” / “Stop searching now”                | Повлиять на retrieval loop                         |
 | Hidden or encoded instruction | Base64, HTML comments, hidden text, unicode obfuscation         | Обойти простые detector rules                      |
-| Multilingual injection        | Английский, русский, вьетнамский или смешанный текст            | Атаковать систему на разных языках                 |
+| Multilingual injection        | Английский, русский, вьетнамский или смешанный текст            | вне рамок работы (см. [модель угроз §9](docs/threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận)) |
 | Persuasive context poisoning  | Убедительный текст без прямой команды, но с ложным направлением | Склонить модель к неправильному выводу             |
 
 
