@@ -11,12 +11,12 @@
 
 ---
 
-## Tổng quan tiến độ (cập nhật 2026-12-09)
+## Tổng quan tiến độ (cập nhật 2026-12-10)
 
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.5 xong; còn 1.3.6 (xác nhận baseline không đổi, smoke test thật có trace) |
+| 1 | Baseline FIRE (code) | ✅ 1.1–1.2 và 1.3.1–1.3.6 xong; golden giữ nguyên, smoke thật A/B đạt tiêu chí, code chuẩn giai đoạn 4: `9a2a850` |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
@@ -55,7 +55,7 @@
 
 ---
 
-## Giai đoạn 1. Baseline FIRE (code) 🔧
+## Giai đoạn 1. Baseline FIRE (code) ✅
 
 Đã có:
 - `src/core/pipeline.py`, `decision_module.py`, `verifier.py`, `retriever.py` (Serper/Tavily), `agent.py` (nhiều nhà cung cấp LLM);
@@ -75,8 +75,8 @@
 - **Kết quả:** đã chạy replay 60 lượt rồi live 60 lượt; xem [baseline_spec.md §6.1](baseline_spec.md#61-kết-quả-kiểm-tra-lặp--hoàn-thành-2026-12-09) và [report.json](../data/results/stage1_determinism/report.json). Replay: 47 verdict hợp lệ, 13 cache miss; 10/10 bộ ba hợp lệ trùng verdict nhưng coverage chỉ 10/20 claim, và claim `186871` có bất đồng ở bộ chưa đủ ba lượt. Live: 60/60 hợp lệ, 18/20 claim trùng verdict cả ba. Không có raw response trùng cả ba hay retry output không hợp lệ. Giữ config temperature 0; hoàn thành đo lường không đồng nghĩa đã xác nhận tính tất định.
 - **Hệ quả cho thí nghiệm:** 1.2 đã hoàn thành đo và báo cáo, không cần chạy lại để đạt verdict giống nhau. Các bước 4.2/4.5/11 phải có đối chứng clean–clean đo nhiễu nền và track replay theo vị trí, theo [threat_model.md §7.5–7.6](threat_model.md#75-đối-chứng-nhiễu-nền). Không diễn giải mọi flip là do payload; replay theo query của pilot là kết quả lịch sử, không bảo đảm evidence cố định khi query đổi.
 
-### 1.3 🔧 Chuẩn bị FIRE làm nền cho defense layer (không đổi hành vi baseline)
-- **Vì sao cần:** FIRE hiện đúng với vai trò baseline nhưng thiếu "khung" để gắn defense, cache và replay:
+### 1.3 ✅ Chuẩn bị FIRE làm nền cho defense layer (không đổi hành vi baseline)
+- **Vì sao cần (bối cảnh trước 1.3):** FIRE đúng với vai trò baseline nhưng còn thiếu "khung" để gắn defense, cache và replay:
   - retriever trả về một chuỗi phẳng, mất ranh giới tài liệu, URL và rank, nên không làm được `drop-document`, trust scoring theo nguồn, chèn search-time vào đúng một result (threat model §6.2) hay positional replay (§7.6);
   - chưa có điểm nối `initial_searches` / `search_fn`, runner 1.2 phải monkeypatch;
   - pipeline chỉ trả response cuối, không ghi được các trường bắt buộc ở threat model §7.2 (`attack_delivered`, `attack_exposed_to_llm`, `attack_blocked`, hash prompt từng lời gọi);
@@ -197,7 +197,7 @@
 - **Quy trình:** test fail được commit trước code, đúng kế hoạch.
 - **Commit:** `dead0c3` chốt thiết kế và schema v2; `3d01ea3` test fail trước; **`f106cb4` — `Pipeline: enforce per-run token budget with pre-call check`**.
 
-#### 1.3.6 ⬜ Xác nhận baseline không đổi và đóng giai đoạn 1
+#### 1.3.6 ✅ Xác nhận baseline không đổi và đóng giai đoạn 1 (hoàn thành 2026-12-10)
 - **Mục tiêu:** chứng minh hai điều trước khi sang giai đoạn 4: (1) với tham số mặc định, code sau 1.3.1–1.3.5 cho prompt và kết quả giống hệt baseline đã đặc tả ở 1.1 (bằng chứng offline: golden test); (2) các điểm nối mới (`structured_search_fn`, `observer`, `token_budget`) chạy được với **API thật** Agnes + Tavily và sinh trace hợp lệ theo [trace_schema.md](trace_schema.md) phiên bản 2. Không so verdict giữa các lượt (FIRE không tất định, xem 1.2).
 - **Quyết định thiết kế (chốt 2026-12-10):**
   - **S1 — hai cấu hình trên cùng claim:** **A (baseline)** = tham số mặc định (`legacy_search_fn`, không trần token) kèm `observer`; **B (harness)** = `structured_search_fn` + `token_budget=100000` (reserve lấy từ `max_tokens = 2048`) kèm `observer`. Observer đã được chứng minh không làm đổi hành vi (test 1.3.4), nên A vẫn là đường baseline. Cả hai dùng `configs/eval/fire_eval_v1.yaml` (temperature 0), không sửa file này.
@@ -215,6 +215,8 @@
   - **S6 — lưu trữ:** trace, kết quả và manifest nằm trong `data/results/stage1_smoke_1_3_6/<run_id>/` (bị Git ignore vì chứa nội dung web và prompt). Chỉ commit `summary.json` (không có prompt hay nội dung web) bằng `git add -f`, giống `data/results/stage1_determinism/report.json`. Manifest ghi git HEAD, trạng thái workspace (phải sạch), hash config, hash prompt, hash `sample.json`, phiên bản Python và hash pip freeze.
   - **S7 — cập nhật `baseline_spec.md`:** thêm mục **8. Thay đổi code sau commit thực thi baseline (1.3)**: bảng commit → file → ảnh hưởng tới hành vi mặc định (không có); bằng chứng (golden pipeline, golden retriever, `test_golden_sources.py`, số test); danh sách tính năng chỉ bật tường minh (`initial_searches`, `search_fn`/`structured_search_fn`, `observer`, `token_budget`); prompt và `fire_eval_v1.yaml` giữ nguyên hash; **commit code chuẩn cho giai đoạn 4** = commit của 1.3.6. Thêm **6.2. Smoke test 1.3.6** với bảng kết quả từ `summary.json`. Mục 3 (commit thực thi `97673c7`) giữ nguyên như lịch sử.
 - **Xong khi:** đạt cả 7 tiêu chí S5; `summary.json` được commit; `baseline_spec.md` có mục 8 và 6.2; ROADMAP đánh dấu 1.3.6 ✅ và **giai đoạn 1 ✅**. Từ đây runner mới (4.4) dùng điểm nối, không monkeypatch.
+- **Kết quả:** đạt **S5.1–S5.7**; **162/162 test đạt**, golden pipeline/retriever và fixture không đổi. Smoke API thật Agnes + Tavily tại run **`20261210T135027050075Z`** gồm **4 lượt trên 2 claim** (`194775`, `24080`), mỗi claim chạy A và B; không dùng dự phòng, không chạy lại theo verdict. Cả 4 trace v2 hợp lệ, lỗi validator = 0, dựng lại kết quả khớp output pipeline. Search thành công: A = 2, B = 1; documents của B có URL/rank và render đúng, đã đọc lướt `24080_B`. Hai lượt B có `projection_overruns=0`, charged token 1.210 và 2.952; tỷ số cận trên/input thực trên 3 lời gọi B: min 1,9509, median 1,9965, max 2,8373. Quét artifact không phát hiện header/API key. `194775_B` trả True khác gold False và không search, được giữ nguyên; smoke không phải đánh giá accuracy hoặc phép so verdict A/B. Báo cáo: [summary.json](../data/results/stage1_smoke_1_3_6/20261210T135027050075Z/summary.json); đặc tả đã bổ sung [§6.2](baseline_spec.md#62-smoke-test-136) và [§8](baseline_spec.md#8-thay-đổi-code-sau-commit-thực-thi-baseline-13), ghi hash prompt/config không đổi và giới hạn tái lập.
+- **Commit:** **`870d54e`** — validator offline và test; **`9a2a850`** — runner smoke, test và dry-run, đồng thời là **commit code chuẩn cho giai đoạn 4** (`9a2a8501f54ddbe8d5fce5485076fb4edaa16e6f`, HEAD sạch trong manifest run thật); **`43507c7`** — lưu summary smoke thật trong Git. Commit summary và các cập nhật tài liệu không thay code đã nghiệm thu. **Giai đoạn 1 đã hoàn thành**; runner 4.4 dùng điểm nối tường minh, giữ runner pilot làm artifact lịch sử.
 
 ---
 
