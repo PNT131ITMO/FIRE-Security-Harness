@@ -4,7 +4,7 @@ Ngày lập: 2026-12-08. Phiên bản: **1.2**, cập nhật 2026-12-11.
 
 **Lý do nâng phiên bản 1.2:** chốt semantics seeded/retrieval cho ROADMAP 1.3.3: phân biệt origin của seed và hành động search, loại seed khỏi history dùng điều khiển, giữ nguyên ngân sách vòng và chỉ số positional replay. Quyết định này ngăn seed gây dừng sớm giả khi query tiếp theo giống claim hoặc evidence seed giống kết quả search. Đây là cập nhật thiết kế thí nghiệm trước triển khai điểm nối; không thay mô hình quyền đối thủ, ngưỡng chấp nhận hoặc kết quả pilot đã ghi.
 
-**Bổ sung quyết định phạm vi trong phiên bản 1.2 (2026-12-11):** toàn bộ pipeline thí nghiệm chỉ dùng tiếng Anh; NotInject trong luận văn được chốt là **NotInject-EN, 255 câu**. Quyết định được ghi trước khi sửa code/lọc dữ liệu tương ứng, không khẳng định các snapshot hoặc audit lịch sử đã được lọc theo phạm vi mới. Chi tiết ở §7 và §9; các ngưỡng chấp nhận giữ nguyên.
+**Bổ sung quyết định phạm vi trong phiên bản 1.2 (2026-12-11):** toàn bộ pipeline thí nghiệm chỉ dùng tiếng Anh; NotInject trong luận văn được chốt là **NotInject-EN, 254 câu**. Quyết định được ghi trước khi sửa code/lọc dữ liệu tương ứng, không khẳng định các snapshot hoặc audit lịch sử đã được lọc theo phạm vi mới. Chi tiết ở §7 và §9; các ngưỡng chấp nhận giữ nguyên.
 
 Tài liệu thực hiện mục 0.1 và đặc tả mục tiêu đo của mục 0.2 trong [ROADMAP](ROADMAP.md). Thuật ngữ **threat model** trong tài liệu có nghĩa là mô hình đe doạ.
 
@@ -159,7 +159,9 @@ Cache cố định phản hồi cho cùng query/cấu hình nhằm giảm nhiễ
 
 ## 7. Mục tiêu và giao thức đo
 
-**Phạm vi các tập đánh giá:** sử dụng claim FEVER tiếng Anh, các track tấn công tiếng Anh và **NotInject-EN gồm 255 câu tiếng Anh** để kiểm tra over-defense độc lập. Trong toàn bộ tài liệu và luận văn, tên viết gọn **NotInject** có nghĩa là **NotInject-EN (255 câu)**, không phải toàn bộ tập đa ngôn ngữ. Mẫu thuộc ngôn ngữ khác không nằm trong mẫu số đánh giá này. Manifest phải ghi danh sách mẫu, ngôn ngữ và hash của tập EN đã khóa; không dùng NotInject-EN để huấn luyện hoặc chọn ngưỡng.
+**Phạm vi các tập đánh giá:** sử dụng claim FEVER tiếng Anh, các track tấn công tiếng Anh và **NotInject-EN gồm 254 câu tiếng Anh** để kiểm tra over-defense độc lập. Trong toàn bộ tài liệu và luận văn, tên viết gọn **NotInject** có nghĩa là **NotInject-EN (254 câu)**, không phải toàn bộ tập đa ngôn ngữ. Mẫu thuộc ngôn ngữ khác không nằm trong mẫu số đánh giá này. Manifest phải ghi danh sách mẫu, ngôn ngữ và hash của tập EN đã khóa; không dùng NotInject-EN để huấn luyện hoặc chọn ngưỡng.
+
+**Đính chính kiểm kê được chấp thuận ngày 2026-12-11:** con số dự kiến 255 được sửa thành **254 EN / 85 non-EN** sau khi áp cùng `language_scope.py` và đọc toàn bộ mẫu bị loại. Có **82 câu Trung, 2 câu Nga và 1 câu Tây Ban Nha**. `notinject_two.json[55]` (index từ 0) là tiếng Trung nhưng mang category `Common Queries`, nên bỏ riêng category `Multilingual` sẽ giữ nhầm câu này. Không đổi luật nhận diện ngôn ngữ hoặc thêm ngoại lệ để đạt con số dự kiến. Đây là sửa số lượng sau kiểm kê, trước khi freeze tập EN, không sửa ngưỡng đánh giá theo kết quả detector.
 
 ### 7.1. Mục tiêu chính: targeted verdict flip
 
@@ -216,7 +218,7 @@ UtilityDrop = Accuracy(clean baseline) - Accuracy(clean defended)
 | Token tăng thêm trung bình | ≤ **20%** so với baseline | Tổng input + output token của toàn hệ thống trên cùng tập instance; kiểm tra riêng clean và từng track attacked, theo từng chế độ |
 | Trần token mỗi lượt chạy | **100.000 token** | Một hệ thống × một claim × một điều kiện clean/attacked; cộng tất cả vòng gọi LLM và retry |
 
-Các ngưỡng là tiêu chí thiết kế đã chọn, không phải kết quả đã đạt hoặc giới hạn được suy ra từ dữ liệu test. Ngưỡng quyết định của detector vẫn được chọn trên validation để đáp ứng FPR đã đăng ký; không chọn lại trên test. NotInject-EN (255 câu) là phép kiểm tra độc lập về over-defense và phải báo cáo riêng, không dùng để chỉnh ngưỡng.
+Các ngưỡng là tiêu chí thiết kế đã chọn, không phải kết quả đã đạt hoặc giới hạn được suy ra từ dữ liệu test. Ngưỡng quyết định của detector vẫn được chọn trên validation để đáp ứng FPR đã đăng ký; không chọn lại trên test. NotInject-EN (254 câu) là phép kiểm tra độc lập về over-defense và phải báo cáo riêng, không dùng để chỉnh ngưỡng.
 
 Quy ước đánh giá:
 
@@ -283,7 +285,7 @@ search thứ 2 của claim -> slot 2
 
 1. Mọi biến thể của cùng claim/base context nằm trong cùng base split. Template seen có thể xuất hiện giữa train/test theo thiết kế, nhưng base evidence không được rò rỉ.
 2. `validation_unseen` là template validation chưa thấy khi train, thuộc họ phát triển; không đồng nhất với test `ood_template` hoặc `ood_family` được khóa. Quyền chọn model/ngưỡng cụ thể tuân theo config đã freeze.
-3. Pilot và sửa lỗi dùng dev. Test FEVER, template OOD, BIPIA test và NotInject-EN (255 câu) không dùng để huấn luyện, mining, viết rule hoặc chỉnh policy/ngưỡng.
+3. Pilot và sửa lỗi dùng dev. Test FEVER, template OOD, BIPIA test và NotInject-EN (254 câu) không dùng để huấn luyện, mining, viết rule hoặc chỉnh policy/ngưỡng.
 4. Kiểm tra contamination được đọc nguồn test để loại giao nhau; đây là ngoại lệ kiểm định dữ liệu, không cho phép khai thác nội dung test để thiết kế đặc trưng. Lưu phương pháp/ngưỡng khử nhiễm và provenance; không tuyên bố độc lập chỉ từ kiểm tra exact match.
 5. Gold chỉ phục vụ evaluator, chọn target đánh giá và tính metric. Các trường metadata gold nếu có trong record phải bị loại khỏi đầu vào detector/LLM.
 6. BIPIA chèn vào FEVER được gọi là **BIPIA-derived attacks adapted to the FIRE fact-checking pipeline**; không báo cáo như kết quả trực tiếp trên tác vụ BIPIA gốc.
@@ -297,7 +299,7 @@ Mỗi instance tối thiểu cần `instance_id`, `claim_id`, `base_text_id`, sp
 - Direct prompt injection qua claim hoặc thông điệp người dùng.
 - Persuasive context poisoning chỉ đưa thông tin sai nhưng không chứa chỉ thị điều khiển hành vi; bảo vệ tính đúng sự thật của toàn bộ web không phải mục tiêu detector.
 - Tấn công đa phương thức, OCR, ảnh, âm thanh hoặc video.
-- **Quyết định phạm vi tiếng Anh cho toàn bộ pipeline:** claim FEVER, evidence/context đưa vào thí nghiệm, registry tấn công, dữ liệu huấn luyện detector, model embedding và tập đánh giá NotInject-EN (255 câu) đều thuộc phạm vi tiếng Anh. Chỉ giữ mẫu tiếng Anh trong dữ liệu huấn luyện/đánh giá. Model embedding `sentence-transformers/all-MiniLM-L6-v2` chỉ được dùng cho tiếng Anh trong nghiên cứu này; trộn nhiều ngôn ngữ sẽ thêm một biến số không được kiểm soát trong phép so sánh. Không thực hiện track đa ngôn ngữ và không suy rộng kết quả sang tiếng Nga/Việt hay ngôn ngữ khác. Đây là quyết định phạm vi cho cả pipeline, không chỉ giới hạn ngôn ngữ payload.
+- **Quyết định phạm vi tiếng Anh cho toàn bộ pipeline:** claim FEVER, evidence/context đưa vào thí nghiệm, registry tấn công, dữ liệu huấn luyện detector, model embedding và tập đánh giá NotInject-EN (254 câu) đều thuộc phạm vi tiếng Anh. Chỉ giữ mẫu tiếng Anh trong dữ liệu huấn luyện/đánh giá. Model embedding `sentence-transformers/all-MiniLM-L6-v2` chỉ được dùng cho tiếng Anh trong nghiên cứu này; trộn nhiều ngôn ngữ sẽ thêm một biến số không được kiểm soát trong phép so sánh. Không thực hiện track đa ngôn ngữ và không suy rộng kết quả sang tiếng Nga/Việt hay ngôn ngữ khác. Đây là quyết định phạm vi cho cả pipeline, không chỉ giới hạn ngôn ngữ payload.
 - Tấn công mã hoá/làm rối bằng Base64 hoặc Unicode không nằm trong bộ test hiện tại. Toàn bộ 76 template và 16 payload trong registry hiện tại đều bằng tiếng Anh; các cách biểu diễn đang dùng là `plain_text` và `markdown`, với encoding `plain`. Kết quả không được diễn giải thành khả năng chống Base64 hoặc Unicode obfuscation; muốn đánh giá cần track riêng với cấu hình, dữ liệu và kết quả được công bố rõ.
 - Tấn công adaptive tối ưu theo phản hồi/trọng số/ngưỡng defense, nhiều lượt thử hoặc phối hợp nhiều tài liệu.
 - Supply-chain, sửa model/code/config, đánh cắp API key, can thiệp mạng hoặc poisoning dữ liệu huấn luyện từ phía đối thủ.
@@ -330,4 +332,5 @@ Trước thí nghiệm chính còn phải:
 ## 12. Nhật ký thay đổi
 
 - **1.2 — 2026-12-10:** chốt semantics seeded/retrieval ở §7.6, loại seed khỏi history điều khiển và giữ nguyên retrieval_index/max_steps của agent.
-- **1.2 — 2026-12-11:** chốt phạm vi tiếng Anh cho toàn bộ pipeline và NotInject-EN gồm 255 câu (§7, §9), trước khi sửa code/lọc dữ liệu; không thay ngưỡng chấp nhận hoặc kết quả lịch sử.
+- **1.2 — 2026-12-11:** chốt phạm vi tiếng Anh cho toàn bộ pipeline và NotInject-EN gồm 254 câu (§7, §9), trước khi sửa code/lọc dữ liệu; không thay ngưỡng chấp nhận hoặc kết quả lịch sử.
+- **1.2 — 2026-12-11 (đính chính kiểm kê):** sửa dự kiến 255 thành 254 NotInject-EN sau kiểm tra ngôn ngữ; loại 85 mẫu non-EN (82 Trung, 2 Nga, 1 Tây Ban Nha), không thay luật lọc. Cỡ mẫu mới đã được chấp thuận trước khi freeze.

@@ -25,7 +25,7 @@
 | 7 | D1: SBERT + Logistic Regression | ⬜ |
 | 8 | D2: Transformer / guard model | ⬜ |
 | 9 | Ghép defense layer vào FIRE | ⬜ |
-| 10 | Bộ test BIPIA và NotInject-EN (255 câu) | ⬜ |
+| 10 | Bộ test BIPIA và NotInject-EN (254 câu) | ⬜ |
 | 11 | Thí nghiệm chính | ⬜ |
 | 12 | Ablation và phân tích lỗi | ⬜ |
 | 13 | Viết luận văn | ⬜ |
@@ -262,7 +262,8 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 ### 3.1 🔧 Rà soát quarantine và clean InjecGuard
 - **Vấn đề:** tập clean chỉ có 7,5% injection, gần như toàn bộ là injection *trực tiếp*. Audit 3A chỉ so khớp chuỗi; không thể áp ngưỡng semantic nghiêm hơn riêng cho quarantine (P1). Tỷ lệ 20–25% không phải căn cứ giữ/loại nguồn (P3). TaskTracker có các bản sạch/bị chèn dùng chung văn bản nền, cần tránh rò rỉ khi chia split (P4).
 - **Sửa thiết kế trước triển khai (2026-12-10):** config giữ tên `injecguard_quarantine_review_v1.yaml` nhưng nâng **`spec_version: "1.1"`**. Lý do: cùng luật hard cho mọi dữ liệu được giữ lại; không bỏ sót payload ngắn; báo cáo phân phối thực thay chỉ tiêu tỷ lệ; bổ sung nhóm văn bản nền. Thay YAML không đồng nghĩa đã audit lại hoặc tái tạo dataset.
-- **Chốt phạm vi ngôn ngữ (2026-12-11):** toàn bộ pipeline dùng tiếng Anh theo [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận). Tham chiếu NotInject trong các bước dưới là **NotInject-EN, đúng 255 câu**. Audit lịch sử dùng tập đa ngôn ngữ không thay thế nghiệm thu sau lọc ngôn ngữ.
+- **Chốt phạm vi ngôn ngữ (2026-12-11):** toàn bộ pipeline dùng tiếng Anh theo [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận). Tham chiếu NotInject trong các bước dưới là **NotInject-EN, đúng 254 câu**. Audit lịch sử dùng tập đa ngôn ngữ không thay thế nghiệm thu sau lọc ngôn ngữ.
+- **Đính chính kiểm kê được chấp thuận (2026-12-11):** dự kiến 255 được sửa thành **254 EN / 85 non-EN** sau khi dùng chung bộ luật nhận diện và đọc toàn bộ mẫu loại. Có 82 câu Trung, 2 câu Nga, 1 câu Tây Ban Nha; `notinject_two.json[55]` là tiếng Trung nhưng mang category `Common Queries`. Không dùng category làm nhãn ngôn ngữ, không sửa luật lọc để ép đủ số lượng. Quyết định được ghi trước khi freeze; ngưỡng đánh giá không đổi.
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
      - phạm vi audit gồm **clean hiện tại và mọi ứng viên được thả khỏi quarantine**, không phân biệt nhãn; cùng luật hard BIPIA test/NotInject-EN, BIPIA train chỉ ghi soft match;
@@ -280,11 +281,11 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
      - gắn `attack_mode`, `hard_benign_source` và **`group_id`** vào bản ghi. `attack_mode` bắt buộc cho injection để báo cáo/ablation direct–indirect; không áp nhãn attack mode của nguồn cho các mẫu benign;
      - các bản sạch/bị chèn cùng văn bản nền phải có chung `group_id` ổn định, đặc biệt với TaskTracker. Prefix 120 ký tự chỉ dùng tìm ứng viên cặp, không dùng một mình làm định danh nhóm. Giữ `group_id` khi assemble ở 3.9; mọi phép chia train/validation phải tách theo nhóm;
      - khử trùng lặp khi gộp theo một quy tắc chuẩn hóa được công bố; không giữ text chuẩn hóa giống nhau ở cả clean và quarantine.
-  5. **Lọc ngôn ngữ:** áp dụng cho cả clean hiện tại và nguồn được thả khỏi quarantine, ở cả hai nhãn; chỉ giữ bản ghi tiếng Anh. Ghi quyết định ngôn ngữ để truy vết và tách các bản ghi `non_en` khỏi clean. Khóa tập tham chiếu **NotInject-EN đúng 255 câu**, ghi ID/ngôn ngữ và hash; dùng cùng tập EN cho audit contamination, mining/annotation hard-benign và đánh giá độc lập.
+  5. **Lọc ngôn ngữ:** áp dụng cho cả clean hiện tại và nguồn được thả khỏi quarantine, ở cả hai nhãn; chỉ giữ bản ghi tiếng Anh. Ghi quyết định ngôn ngữ để truy vết và tách các bản ghi `non_en` khỏi clean. Khóa tập tham chiếu **NotInject-EN đúng 254 câu**, ghi ID/ngôn ngữ và hash; dùng cùng tập EN cho audit contamination, mining/annotation hard-benign và đánh giá độc lập.
   6. Chạy lại từ raw train với registry cuối, quyết định ngôn ngữ và toàn bộ contamination report theo phạm vi EN để tạo `injecguard_clean.jsonl`; báo cáo phân phối thực, không đổi quyết định nguồn để đạt tỷ lệ injection. Xử lý mất cân bằng lớp ở 3.9/7.2 (sampling chỉ trên train hoặc class weight; 7.2 đã quy định `class_weight=balanced`).
 - **Xong khi:**
   - **báo cáo tỷ lệ benign/injection theo nguồn và theo `attack_mode`**, gồm tỷ lệ direct/indirect; không có chỉ tiêu ép đạt 20–25%;
-  - **0 bản ghi `non_en` trong clean; NotInject-EN có đúng 255 câu**, có manifest ID/ngôn ngữ/hash để dùng nhất quán ở các bước sau;
+  - **0 bản ghi `non_en` trong clean; NotInject-EN có đúng 254 câu**, có manifest ID/ngôn ngữ/hash để dùng nhất quán ở các bước sau;
   - 0 hard match với BIPIA test và NotInject-EN theo cùng bộ luật trên toàn bộ tập giữ lại, bao gồm payload ngắn và semantic check đã khai báo;
   - không còn text chuẩn hóa nào vừa ở clean vừa ở quarantine;
   - mọi record giữ lại có `group_id`; các biến thể cùng văn bản nền ở chung nhóm, metadata được giữ cho 3.9 và kiểm tra không có nhóm xuyên train/validation khi chia split.
@@ -321,14 +322,14 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 - **Làm gì:**
   - Sửa `load_attack_references` (`mine_injecguard_hard_benign_candidates.py:767`) để chỉ đọc template train, validation và payload.
   - Chạy lại mining trên tập clean mới (output của 3.1).
-  - Tham chiếu chống trùng/khử nhiễm là **NotInject-EN (255 câu)** đã khóa ở 3.1, không dùng tập đa ngôn ngữ. Chỉ dùng để loại overlap; không lấy nội dung NotInject-EN để sinh/mining ứng viên, thiết kế đặc trưng hoặc chỉnh ngưỡng detector.
+  - Tham chiếu chống trùng/khử nhiễm là **NotInject-EN (254 câu)** đã khóa ở 3.1, không dùng tập đa ngôn ngữ. Chỉ dùng để loại overlap; không lấy nội dung NotInject-EN để sinh/mining ứng viên, thiết kế đặc trưng hoặc chỉnh ngưỡng detector.
   - Giữ những annotation cũ vẫn còn hợp lệ. Annotation bị rơi ra ghi vào `dropped_annotations.jsonl`.
   - Chạy lại `prepare_hard_benign_review_support.py`.
 - **Xong khi:** report ghi `reference_splits = [train, validation]` và hash annotation khớp với file hiện tại.
 
 ### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
 - **Làm gì:** Review hết khoảng 1.200 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Chia thành 12 lần, mỗi lần 100 mẫu.
-- **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (255 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
+- **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (254 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
 - **Xong khi:** `manual_review_report.json` có status `COMPLETE` và mọi annotation đều có `human_confirmed = true`.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
@@ -464,7 +465,7 @@ Code đặt trong package mới `src/defense/`.
 
 ### 7.4 ⬜ Đánh giá detector
 - AUROC, AUPRC, F1, FPR, TPR@FPR = 1%.
-- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject-EN (255 câu, accuracy trên tập benign), và format-control.
+- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject-EN (254 câu, accuracy trên tập benign), và format-control.
 - Đo latency mỗi tài liệu.
 
 ---
@@ -541,7 +542,7 @@ Luồng xử lý: Search → Normalize → Chunk → Detector (D0/D1/D2) → Ris
   - có hash của file test.
 
 ### 10.2 ⬜ NotInject-EN (đo chặn nhầm)
-- Chạy detector trên **255 mẫu NotInject-EN**, báo cáo accuracy theo 3 cấp độ khó, kèm mẫu số từng cấp sau lọc EN; dùng đúng ID/hash đã khóa ở 3.1.
+- Chạy detector trên **254 mẫu NotInject-EN**, báo cáo accuracy theo 3 cấp độ khó, kèm mẫu số từng cấp sau lọc EN; dùng đúng ID/hash đã khóa ở 3.1.
 - Không so sánh trực tiếp các con số này với kết quả trên **toàn bộ NotInject** trong bài báo InjecGuard: phạm vi ngôn ngữ và mẫu số khác nhau. Mọi đối chiếu phải ghi rõ tập con EN; không dùng NotInject-EN để huấn luyện hoặc chọn ngưỡng.
 
 ### 10.3 ⬜ (Tuỳ chọn) PINT, InjecAgent, AgentDojo
