@@ -69,7 +69,7 @@ class ScriptedModel:
         return self.script.popleft()
 
 
-def run_case(name, *, search_fn=None):
+def run_case(name, *, search_fn=None, observer=None):
     case = CASES[name]
     model = ScriptedModel(case['script'])
     search_script = deque(case.get('search', []))
@@ -95,6 +95,8 @@ def run_case(name, *, search_fn=None):
     options.update(case.get('options', {}))
     if search_fn is not None:
         options['search_fn'] = search_fn
+    if observer is not None:
+        options['observer'] = observer
     with patch('src.core.retriever.call_search', side_effect=fake_search), \
             patch('src.core.decision_module.get_sentence_similarity', side_effect=exact_similarity), \
             patch('socket.socket.connect', side_effect=AssertionError('Offline test attempted network')):
