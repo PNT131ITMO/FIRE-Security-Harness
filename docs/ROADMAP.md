@@ -16,7 +16,7 @@
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | 0 | Mô hình đe doạ và phạm vi | ✅ đã có `docs/threat_model.md`, đã chốt tiêu chí đo và bổ sung «Ограничения» trong bản thảo luận văn |
-| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1 xong; 1.3.2–1.3.6 (tài liệu có cấu trúc, điểm nối, trace, ngân sách, xác nhận) chưa làm |
+| 1 | Baseline FIRE (code) | 🔧 1.1–1.2 và 1.3.1–1.3.2 xong; 1.3.3–1.3.6 (điểm nối, trace, ngân sách, xác nhận) chưa làm |
 | 2 | Tiền xử lý FEVER | ✅ đã kiểm tra độc lập, đúng 100% |
 | 3 | Dataset cho detector | 🔧 dữ liệu đúng nhưng có lỗi thiết kế cần sửa (3.6–3.9) |
 | 4 | Harness đánh giá FIRE | ⬜ |
