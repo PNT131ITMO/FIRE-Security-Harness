@@ -100,16 +100,17 @@
 - **Sửa hash CRLF trong golden pipeline và chuẩn hoá checkout (2026-12-09):** 43 file có thuộc tính `eol=lf` vẫn được checkout dạng CRLF do `core.autocrlf=true`; đã ghi lại từ git dạng LF và đặt `core.autocrlf=false` cho repo. `tests/golden/pipeline_prompts.json` đã đổi 5 hash CRLF sang hash LF của nội dung commit (`evidence_manager.py`, `pipeline.py`, `verifier.py`, `query_generator.py`, `text_utils.py`), không sửa `cases`. Thêm `tests/test_golden_sources.py`: kiểm tra mọi `source_file_sha256` của hai golden khớp nội dung LF tại `source_commit` và nguồn đó trùng baseline `7696485`; test đọc từ git nên vẫn hợp lệ khi production đổi ở 1.3.2+. Thử đặt lại một hash CRLF → test fail. **34/34 test đạt.** 1.3.1 hoàn thành.
 
 #### 1.3.2 ⬜ Retriever trả về tài liệu có cấu trúc
+- **Phạm vi:** chỉ sửa code production trong `src/core/retriever.py` và `src/core/documents.py`; có thể bổ sung test tương ứng. Chưa sửa `types.py`, `evidence_manager.py`, pipeline hoặc decision module.
 - **Làm gì:**
   - Dùng lại `EvidenceDocument` trong `src/core/documents.py` (bổ sung trường nếu thiếu): `text`, `url`, `title`, `rank`, `provider`, `query`, `raw` (phản hồi gốc của result), `doc_id` (hash ổn định của provider + url + text).
   - Thêm hàm `search_documents(...) -> list[EvidenceDocument]` trong `retriever.py`; `call_search` giữ nguyên chữ ký và trở thành `render_documents(search_documents(...))`.
   - `render_documents` tái tạo đúng cách ghép hiện tại theo provider; tách riêng để defense sau này lọc danh sách tài liệu rồi mới render.
-  - `GoogleSearchResult` thêm trường tuỳ chọn `documents: list[EvidenceDocument] | None = None`; trường `result` (chuỗi) giữ nguyên, prompt vẫn dùng `result`.
   - Chưa thêm `exclude_domains` ở bước này (thuộc 4.2), để baseline 1.1 không đổi.
 - **Xong khi:** test "render tương đương" đạt với các phản hồi Serper/Tavily mẫu lưu dạng fixture (không gọi API); golden test 1.3.1 vẫn đạt.
 
 #### 1.3.3 ⬜ Điểm nối cho seeded, cache, replay và defense
 - **Làm gì** (thay cho phần điểm nối ở 4.1):
+  - `GoogleSearchResult` trong `types.py` thêm trường tuỳ chọn `documents: list[EvidenceDocument] | None = None`; trường `result` (chuỗi) giữ nguyên, prompt vẫn dùng `result`. **R1 — lý do chuyển từ 1.3.2:** `build_search_dicts()` đang dùng `dataclasses.asdict()`, nên chỉ thêm trường mặc định cũng làm output cũ xuất hiện `documents: null` và phá golden pipeline dù prompt không đổi. Thực hiện thay đổi kiểu dữ liệu cùng điểm nối ở bước này và giữ tương thích serialization: khi `documents=None`, không phát trường mới; khi có documents, serialize có chủ đích. Thêm test cho cả hai trường hợp, không cập nhật golden để che thay đổi schema mặc định.
   - `verify_atomic_claim(..., initial_searches: list[GoogleSearchResult] | None = None, search_fn=None, observer=None, token_budget: int | None = None)`.
   - `search_fn` có chữ ký `(query, search_type, num_searches) -> GoogleSearchResult` (có `documents`); mặc định gọi retriever như cũ. Truyền xuống `final_answer_or_next_search` thay vì gọi thẳng `retriever.call_search`.
   - `initial_searches` được đưa vào danh sách search trước bước đầu tiên, theo đúng định dạng KNOWLEDGE hiện tại; ghi rõ cách đếm (không làm dịch `retrieval_index` của §7.6).
