@@ -8,7 +8,7 @@ from uuid import uuid4
 from src.core.documents import EvidenceDocument
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class JsonlTraceObserver:

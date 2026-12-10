@@ -1,4 +1,4 @@
-"""Test-first event contracts for docs/trace_schema.md, version 1.
+"""Test-first event contracts for docs/trace_schema.md, version 2.
 
 Tracker and pipeline integration tests are offline. Golden files are read-only.
 """
@@ -287,7 +287,8 @@ class TraceTests(unittest.TestCase):
                 event = observer.events[0]
                 self.assertEqual(event['claim'], CLAIM)
                 self.assertEqual(event['params'], dict(max_steps=2, max_retries=3, tolerance=4,
-                                                     diverse_prompt=True, num_searches=5))
+                                                     diverse_prompt=True, num_searches=5,
+                                                     token_budget=None, token_budget_output_reserve=None))
                 self.assertEqual((event['search_type'], event['search_fn'], event['num_seeds']),
                                  ('tavily', expected_name, 0))
                 self.assertEqual(datetime.fromisoformat(event['started_at']).utcoffset(), timedelta(0))
@@ -408,7 +409,7 @@ class TraceTests(unittest.TestCase):
                 for event in events:
                     self.assertIs(type(event['seq']), int)
                     self.assertIs(type(event['schema_version']), int)
-                    self.assertEqual(event['schema_version'], 1)
+                    self.assertEqual(event['schema_version'], 2)
                     self.assertIsInstance(event['t'], float)
                     self.assertGreaterEqual(event['t'], 0)
                     self.assertIn(event['event'], {'run_start', 'llm_call', 'decision', 'search', 'stop'})

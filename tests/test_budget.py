@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from src.core import types
 from src.core.agent import SYS_PROMT
-from src.core.pipeline import verify_atomic_claim
+from src.core.pipeline import _UsageTrackingModel, verify_atomic_claim
+from src.core.trace import TraceEmitter
 from src.core.types import VerificationError
 from tests import test_pipeline
 from tests.test_pipeline import CASES, CLAIM, GOLDEN, ScriptedModel, steps
@@ -18,6 +19,76 @@ RESERVE = 2048
 def projection(prompt, reserve=RESERVE):
     # Independent specification oracle: do not call production budget helpers.
     return len(SYS_PROMT.encode('utf-8')) + len(prompt.encode('utf-8')) + 64 + reserve
+
+
+class UsageTrackingBudgetTests(unittest.TestCase):
+    def test_blocked_call_does_not_change_index_usage_or_events(self):
+        from src.core.budget import TokenBudget
+        prompt = 'A prompt.'
+        budget = TokenBudget(projection(prompt), RESERVE, SYS_PROMT)
+        model = ScriptedModel([('response', None), ('unused', None)])
+        observer = RecordingObserver()
+        tracker = _UsageTrackingModel(model, TraceEmitter(observer), budget=budget)
+        tracker.generate(prompt)
+        original_usage = tracker.usage.copy()
+        with self.assertRaises(types.BudgetExhaustedError):
+            tracker.generate(prompt)
+        self.assertEqual(model.prompts, [prompt])
+        self.assertEqual(tracker.call_index, 1)
+        self.assertEqual(tracker.usage, original_usage)
+        self.assertEqual([e['call_index'] for e in observer.events], [1])
+        self.assertEqual(budget.charged_tokens, projection(prompt))
+        self.assertEqual(budget.estimated_calls, 1)
+
+    def test_success_and_missing_usage_are_charged_before_observer(self):
+        from src.core.budget import TokenBudget
+        for usage in ({'input_tokens': 7, 'output_tokens': 3}, None,
+                      {'input_tokens': 7}, {'output_tokens': 3}):
+            with self.subTest(usage=usage):
+                budget = TokenBudget(10**9, RESERVE, SYS_PROMT)
+                expected = 10 if usage and len(usage) == 2 else projection('Prompt.')
+                observer_error = RuntimeError('observer failed')
+                events = []
+
+                def observer(event):
+                    events.append(event)
+                    self.assertEqual(budget.charged_tokens, expected)
+                    raise observer_error
+
+                tracker = _UsageTrackingModel(ScriptedModel([('response', usage)]),
+                                              TraceEmitter(observer), budget=budget)
+                with self.assertRaises(RuntimeError) as raised:
+                    tracker.generate('Prompt.')
+                self.assertIs(raised.exception, observer_error)
+                self.assertEqual([e['status'] for e in events], ['ok'])
+                self.assertEqual(budget.estimated_calls, int(expected != 10))
+                self.assertEqual(tracker.usage, {
+                    'input_tokens': (usage or {}).get('input_tokens', 0),
+                    'output_tokens': (usage or {}).get('output_tokens', 0),
+                    'unreported_calls': int(expected != 10),
+                })
+
+    def test_model_error_charged_before_error_event(self):
+        from src.core.budget import TokenBudget
+        from unittest.mock import Mock
+        budget = TokenBudget(10**9, RESERVE, SYS_PROMT)
+        original = RuntimeError('model failed')
+        model = Mock()
+        model.generate.side_effect = original
+        events = []
+
+        def observer(event):
+            self.assertEqual(budget.charged_tokens, projection('Prompt.'))
+            events.append(event)
+
+        tracker = _UsageTrackingModel(model, TraceEmitter(observer), budget=budget)
+        with self.assertRaises(RuntimeError) as raised:
+            tracker.generate('Prompt.')
+        self.assertIs(raised.exception, original)
+        model.generate.assert_called_once_with('Prompt.')
+        self.assertEqual([e['status'] for e in events], ['error'])
+        self.assertEqual(budget.estimated_calls, 1)
+        self.assertEqual(tracker.usage, dict(input_tokens=0, output_tokens=0, unreported_calls=1))
 
 
 class BudgetTests(unittest.TestCase):
@@ -161,6 +232,40 @@ class BudgetTests(unittest.TestCase):
                                              output_tokens=(reported or {}).get('output_tokens', 0),
                                              unreported_calls=1))
 
+    def test_provider_overrun_is_flagged(self):
+        reported = {'input_tokens': 5000, 'output_tokens': 99999}
+        actual = sum(reported.values())
+        first_projection = projection(self.golden['immediate_true']['prompts'][0])
+        limit = 6000
+        self.assertLessEqual(first_projection, limit)
+        for response in ('broken', '{"final_answer":"True"}'):
+            with self.subTest(response=response):
+                model = self.model([(response, reported), ('{"final_answer":"False"}', None)])
+                observer = RecordingObserver()
+                if response == 'broken':
+                    with self.assertRaises(self.budget_error()) as raised:
+                        verify_atomic_claim(CLAIM, model, token_budget=limit, observer=observer)
+                    self.assertEqual(raised.exception.usage, {**reported, 'unreported_calls': 0})
+                    self.assertEqual(raised.exception.searches, {'google_searches': []})
+                    self.assertEqual(self.stop(observer)['reason'], 'budget_exhausted')
+                else:
+                    answer, _, usage = verify_atomic_claim(CLAIM, model, token_budget=limit, observer=observer)
+                    self.assertEqual(answer.answer, 'True')
+                    self.assertEqual(usage, {**reported, 'unreported_calls': 0})
+                    self.assertEqual(self.stop(observer)['reason'], 'answer')
+                self.assertEqual(len(model.prompts), 1)
+                calls = [e for e in observer.events if e['event'] == 'llm_call']
+                self.assertEqual([e['call_index'] for e in calls], [1])
+                self.assertEqual(calls[0]['usage'], reported)
+                summary = self.stop(observer)['budget']
+                self.assertEqual(summary['charged_tokens'], actual)
+                self.assertGreater(summary['charged_tokens'], limit)
+                self.assertEqual(summary['projection_overruns'], 1)
+                self.assertEqual(summary['overrun_tokens'], actual - first_projection)
+                self.assertEqual(summary['estimated_calls'], 0)
+                self.assertEqual(summary['blocked_call_projection'],
+                                 first_projection if response == 'broken' else None)
+
     def test_model_error_charges_projection(self):
         original = RuntimeError('model failed')
         model = self.model([])
@@ -199,6 +304,9 @@ class BudgetTests(unittest.TestCase):
                 verify_atomic_claim(CLAIM, model, token_budget=10**9,
                                     token_budget_output_reserve=explicit, observer=observer)
                 self.assertEqual(self.stop(observer)['budget']['output_reserve'], expected)
+                self.assertEqual(observer.events[0]['event'], 'run_start')
+                self.assertEqual(observer.events[0]['params']['token_budget'], 10**9)
+                self.assertEqual(observer.events[0]['params']['token_budget_output_reserve'], expected)
         model, observer = ScriptedModel(steps('{"final_answer":"True"}')), RecordingObserver()
         with self.assertRaises(ValueError):
             verify_atomic_claim(CLAIM, model, token_budget=10**9, observer=observer)
