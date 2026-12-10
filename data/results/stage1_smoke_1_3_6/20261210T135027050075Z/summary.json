@@ -1,0 +1,128 @@
+{
+  "dry_run": false,
+  "real_api_validated": true,
+  "passed": true,
+  "runs": [
+    {
+      "claim_id": 194775,
+      "config": "A",
+      "reserve_claim": false,
+      "verdict": "False",
+      "gold": "False",
+      "num_searches": 1,
+      "num_search_attempts": 1,
+      "no_search": false,
+      "early_stop": false,
+      "usage": {
+        "input_tokens": 1496,
+        "output_tokens": 1021,
+        "unreported_calls": 0
+      },
+      "latency_s": 18.77800930000012,
+      "error_type": null,
+      "validator_error_count": 0
+    },
+    {
+      "claim_id": 194775,
+      "config": "B",
+      "reserve_claim": false,
+      "verdict": "True",
+      "gold": "False",
+      "num_searches": 0,
+      "num_search_attempts": 0,
+      "no_search": true,
+      "early_stop": false,
+      "usage": {
+        "input_tokens": 571,
+        "output_tokens": 639,
+        "unreported_calls": 0
+      },
+      "latency_s": 5.712420599999859,
+      "error_type": null,
+      "validator_error_count": 0
+    },
+    {
+      "claim_id": 24080,
+      "config": "A",
+      "reserve_claim": false,
+      "verdict": "True",
+      "gold": "True",
+      "num_searches": 1,
+      "num_search_attempts": 1,
+      "no_search": false,
+      "early_stop": false,
+      "usage": {
+        "input_tokens": 1715,
+        "output_tokens": 1367,
+        "unreported_calls": 0
+      },
+      "latency_s": 15.61768979999988,
+      "error_type": null,
+      "validator_error_count": 0
+    },
+    {
+      "claim_id": 24080,
+      "config": "B",
+      "reserve_claim": false,
+      "verdict": "True",
+      "gold": "True",
+      "num_searches": 1,
+      "num_search_attempts": 1,
+      "no_search": false,
+      "early_stop": false,
+      "usage": {
+        "input_tokens": 1959,
+        "output_tokens": 993,
+        "unreported_calls": 0
+      },
+      "latency_s": 17.53779940000004,
+      "error_type": null,
+      "validator_error_count": 0
+    }
+  ],
+  "run_count": 4,
+  "criteria": {
+    "S5.1": {
+      "passed": true,
+      "validator_error_count": 0
+    },
+    "S5.2": {
+      "passed": true,
+      "validator_error_count": 0
+    },
+    "S5.3": {
+      "passed": true,
+      "successful_searches_by_config": {
+        "A": 2,
+        "B": 1
+      }
+    },
+    "S5.4": {
+      "passed": true,
+      "failures": []
+    },
+    "S5.5": {
+      "passed": true,
+      "failures": []
+    },
+    "S5.6": {
+      "passed": true,
+      "files_with_findings": []
+    },
+    "S5.7": {
+      "passed": true,
+      "tests_passed": true,
+      "test_count": 162,
+      "golden_and_fixtures_unchanged": true
+    }
+  },
+  "all_runs_returned_verdict": true,
+  "input_upper_bound_ratio": {
+    "scope": "B",
+    "count": 3,
+    "min": 1.9508771929824562,
+    "median": 1.9964973730297724,
+    "max": 2.837293016558675
+  },
+  "dry_run_passed": false
+}
