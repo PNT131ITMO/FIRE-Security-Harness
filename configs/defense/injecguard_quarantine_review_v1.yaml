@@ -395,6 +395,21 @@ c2_language_check_v3:
   audit_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3
   output_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/language_check
 
+c3_threshold_check:
+  # Registered before reading. Census of all unique pairs >= 0.78, no sampling.
+  audit_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3
+  metrics: [bipia_test_sentence_cosine, notinject_full_text_cosine]
+  bands: {high: [0.88, null], below: [0.84, 0.88], far: [0.78, 0.84]}
+  dedup: [metric, normalized_matched_text, reference_id]
+  labels: [A, B, C]
+  seed: 44   # presentation order only
+  decision_rule:
+    record_action: "A in any band: hard-remove every record behind the pair"
+    high_band: "always removed; B/C only reported as false alarms"
+    below_band: "if >= 2 of 7 BIPIA pairs are A, use 0.84 in later audits"
+  # The three NotInject below-band pairs are reporting only; they do not change
+  # the threshold. Label A still removes every record behind the pair in any band.
+
 manual_review_samples:
   per_source: 50
   seed: 42
