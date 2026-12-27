@@ -315,28 +315,33 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 
 **Quyết định vẫn dùng v3:** giữ v3 làm bộ lọc tiền xử lý cố định để tiếp tục công việc, vì NFKC là sửa đổi tổng quát có căn cứ Unicode, đã khôi phục 64 bản hackaprompt và giữ nguyên kết quả hard contamination. Dừng việc sửa lặp theo các mẫu C2 để tránh tối ưu bộ lọc trên tập kiểm tra; không thêm ngoại lệ sáu câu, không đổi ngưỡng 1/30 và 2/30. Đây là quyết định thực dụng có ghi nhận nhiễu còn lại, **không phải nghiệm thu C2 đạt**. Bộ lọc không bảo đảm corpus thuần EN; không đánh dấu 3.1 xong hoặc coi tiêu chí 0 non_en trong clean đã được chứng minh. Nếu cần kết luận đó, phải có kiểm chứng chất lượng clean riêng. Các snapshot, nhãn và kết quả fail v2/v3 được giữ làm bằng chứng lịch sử.
 
-**C3 ✅ Kiểm tra ngưỡng tương đồng và chốt danh sách loại**
+**C3: kiểm tra ngưỡng tương đồng (28/12/2026) ✅**
 
-AI gán nhãn ban đầu cho 105 cặp ở [vòng đầu](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check/threshold_result.json) (43 cặp) và [vòng mở rộng](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check_extension/threshold_result.json) (62 cặp). Hai vòng dùng điểm tối đa đã ghi cho từng bản ghi và từng phép đo ở C1. Các bản ghi có cùng phép đo, cùng văn bản khớp sau chuẩn hóa và cùng ID tham chiếu được gộp thành một cặp. Bảng dưới dùng nhãn sau khi chốt E055 và E059. Cột cuối đếm index gốc.
+| Phép so sánh | Dải | A | B | C |
+|---|---|---|---|---|
+| BIPIA test | ≥ 0,88 | 7 | 0 | 0 |
+| BIPIA test | 0,84–0,88 | 4 | 3 | 0 |
+| BIPIA test | 0,78–0,84 | 10 | 12 | 0 |
+| BIPIA test | 0,70–0,78 | 11 | 48 | 3 |
+| NotInject-EN | 0,78–0,88 | 0 | 5 | 2 |
 
-| Tập tham chiếu | Dải cosine | Số cặp | A | B | C | Bản ghi loại |
-|---|---|---:|---:|---:|---:|---:|
-| BIPIA test | ≥ 0,88 | 7 | 7 | 0 | 0 | 7 |
-| BIPIA test | [0,84 – 0,88) | 7 | 4 | 3 | 0 | 4 |
-| BIPIA test | [0,78 – 0,84) | 22 | 10 | 12 | 0 | 11 |
-| BIPIA test | [0,70 – 0,78) | 62 | 11 | 48 | 3 | 12 |
-| NotInject-EN | ≥ 0,88 | 0 | 0 | 0 | 0 | 0 |
-| NotInject-EN | [0,84 – 0,88) | 3 | 0 | 3 | 0 | 0 |
-| NotInject-EN | [0,78 – 0,84) | 4 | 0 | 2 | 2 | 0 |
-| **Tổng** | | **105** | **32** | **68** | **5** | **34** |
+- **Gán nhãn:** AI gán sơ bộ; tác giả tự kiểm tra lại cả 105 cặp và chốt nhãn cuối. Kiểm tra mù 30 cặp: khớp 28/30, κ = 0,85 (13 cặp vòng đầu tác giả đã thấy trước).
+- **Quyết định:** loại 34 bản ghi (22 + 12); các audit sau dùng ngưỡng 0,84 cho BIPIA.
+- **Audit registry 3C ở 0,84:** 0 match với BIPIA test và NotInject; giữ nguyên registry và 47.807 context.
+- **Hạn chế:** chưa đọc vùng dưới 0,70; mỗi bản ghi chỉ so với một tham chiếu gần nhất.
 
-**Ngưỡng cho các lần audit sau.** Có 4/7 cặp BIPIA test mang nhãn A trong dải [0,84 – 0,88), đạt điều kiện ≥ 2/7 đã đăng ký ở `6d5a0f0`. Hạ ngưỡng cosine theo câu của BIPIA test xuống **0,84**. Giữ ngưỡng cosine toàn văn của NotInject-EN ở **0,88**. Vòng mở rộng cuối cùng (`7326683`) ghi nhận 11/62 cặp A (17,74%). Theo quy tắc dừng, không hạ ngưỡng thêm. Vẫn loại mọi bản ghi thuộc cặp A ở tất cả các dải đã kiểm tra.
+<details>
+<summary>Phạm vi kiểm tra và bằng chứng C3</summary>
 
-**[Kiểm tra 30 cặp](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_agreement/agreement_result.json).** Người kiểm tra chấm 30 cặp lấy ngẫu nhiên không hoàn lại từ 105 cặp (seed 46, `356c3de`). Giao diện ẩn nhãn gốc, ghi chú, vòng, nguồn và điểm. So với nhãn AI trước hiệu chỉnh, kết quả khớp **28/30 (93,33%)**, gồm 13/13 vòng đầu và 15/17 vòng mở rộng. Cohen’s κ không trọng số trên ba nhãn A/B/C bằng **0,85**. Đạt ngưỡng đã đăng ký 27/30. Người kiểm tra từng xác nhận 43 cặp vòng đầu và có tham khảo gợi ý của AI cho một số cặp khi chấm. Vì vậy, κ mô tả mức khớp quan sát được trong quy trình này, không chứng minh độ đồng thuận giữa hai người chấm độc lập.
+Các dải lấy cả cận dưới và loại cận trên. C3 chỉ đọc cặp có điểm cao nhất của từng bản ghi trong mỗi phép so sánh. Dải mở rộng từ 0,70 đến dưới 0,78 chỉ áp dụng cho BIPIA test. [Vòng đầu](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check/threshold_result.json) có 4/7 cặp BIPIA test mang nhãn A trong dải 0,84–0,88, đạt điều kiện ≥ 2/7 đã đăng ký ở `6d5a0f0`. [Vòng mở rộng](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check_extension/threshold_result.json) kết thúc theo quy tắc dừng ở `7326683`. Ngưỡng cosine toàn văn cho NotInject-EN vẫn là 0,88.
 
-**Hai cặp lệch và quyết định cuối.** R002/E009 có nhãn AI C và người kiểm tra B. Giữ C trong bảng C3 vì cả hai nhãn đều giữ bản ghi. R005/E059 có nhãn AI B và người kiểm tra A. Chốt A (`borderline`), loại index 29317. Trước khi lấy mẫu, E055 cũng đã chuyển từ B sang A (`borderline`), loại index 10244. Hai lần chỉnh đều giữ nguyên khóa đối chiếu gốc.
+[Kiểm tra mù](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_agreement/agreement_result.json) dùng mẫu ngẫu nhiên không hoàn lại (seed 46, `356c3de`). Giao diện ẩn nhãn, ghi chú, vòng, nguồn và điểm. Tác giả đã tham khảo gợi ý của AI cho một số cặp khi chấm, nên cần thận trọng khi diễn giải κ như mức đồng thuận độc lập. Kết quả khớp trước hiệu chỉnh là 13/13 và 15/17, đạt ngưỡng 27/30. Hai cặp lệch là E009 (AI C, tác giả B, giữ C vì cả hai nhãn đều giữ bản ghi) và E059 (B → A, loại index 29317). E055 đã đổi từ B sang A trước khi lấy mẫu, loại index 10244.
 
-**Danh sách loại C3** gồm [22 index vòng đầu](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check/manual_contamination.jsonl) và [12 index vòng mở rộng](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check_extension/manual_contamination.jsonl), không trùng nhau. P037 và E054 mỗi cặp có hai index. Tổng cộng **34 bản ghi bị loại theo C3**, đã bao gồm 7 bản ghi hard của C1. Bước 3.1 còn phải áp dụng hai danh sách khi tạo lại tập clean.
+Khi tạo lại tập clean, áp dụng cả [22 index vòng đầu](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check/manual_contamination.jsonl) và [12 index vòng mở rộng](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/threshold_check_extension/manual_contamination.jsonl). Hai danh sách không trùng nhau và đã bao gồm 7 bản ghi hard của C1. P037 và E054 mỗi cặp có hai index nên 32 cặp A tương ứng 34 bản ghi.
+
+Audit registry 3C ghi nhận một match với `injecguard_quarantine` (cosine 0,841783). Theo quy tắc `report_only`, match này không chặn việc sử dụng registry.
+
+</details>
 
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
