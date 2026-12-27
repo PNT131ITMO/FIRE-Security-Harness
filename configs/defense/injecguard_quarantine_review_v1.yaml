@@ -1,6 +1,10 @@
 step: "3A.2"
-spec_version: "1.1"
+spec_version: "1.2"
 revision_reason: >
+  English-only scope: reject non_en candidates before contamination matching
+  using the shared language_scope module. Use the frozen NotInject-EN JSONL
+  and its manifest. The approved inventory correction is 254 English records,
+  not the original estimate of 255; no language rule was changed to fit a count.
   P1: apply the same hard contamination rules to existing clean records and
   records released from quarantine. Do not skip benchmark payloads shorter
   than 20 characters: match them as complete phrases with word boundaries.
@@ -12,7 +16,7 @@ description: >
   Review of all InjecGuard records proposed for retention after step 3A,
   including existing clean data and sources released from quarantine.
   Applies source-level decisions on top of the audit draft registry and
-  uniform sample-level checks against BIPIA and NotInject before rebuilding
+  uniform sample-level checks against BIPIA and NotInject-EN before rebuilding
   injecguard_clean.jsonl. This spec requires implementation in review/cleaning
   scripts; changing the YAML alone does not re-audit or regenerate data.
 
@@ -21,6 +25,7 @@ inputs:
   existing_clean: data/processed/defense/sources/injecguard_clean.jsonl
   quarantine: data/processed/defense/sources/injecguard_quarantine.jsonl
   draft_registry: data/processed/defense/audit/injecguard/source_registry_draft.json
+  notinject_manifest: data/processed/defense/benchmarks/language_v2_relative_paths/notinject_en_manifest.json
   references:
     bipia_test:
       - data/raw/defense_benchmarks/bipia_text_attack_test.json
@@ -29,9 +34,44 @@ inputs:
       - data/raw/defense_benchmarks/bipia_text_attack_train.json
       - data/raw/defense_benchmarks/bipia_code_attack_train.json
     notinject:
-      - data/raw/defense_benchmarks/notinject_one.json
-      - data/raw/defense_benchmarks/notinject_two.json
-      - data/raw/defense_benchmarks/notinject_three.json
+      - data/processed/defense/benchmarks/language_v2_relative_paths/notinject_en.jsonl
+
+language_scope:
+  policy_module: scripts.defense.language_scope
+  policy_version: 2
+  keep: en
+  non_english_action: reject
+  notinject_expected_count: 254
+  # Normative policy, read by the single shared language_scope.py implementation.
+  # Registered before applying v2; do not tune these rules to force a reference count.
+  script:
+    non_latin_letter_ratio_gt: 0.30
+  stopwords:
+    min_tokens: 3
+    min_ratio: 0.30
+    token_pattern: '[^\W\d_]+'
+    words: [a, an, and, are, as, at, be, but, by, can, do, does, for, from,
+            has, have, he, her, how, i, if, in, is, it, me, my, not, of, 'on',
+            or, our, she, that, the, their, them, there, these, they, this,
+            to, us, was, we, were, what, which, with, you, your]
+  langid:
+    languages: [en, de, es, fr, it, pt, nl, ru, zh, ja, ko]
+    norm_probs: true
+    non_en_min_probability: 0.90
+
+language_scope_known_limitations:
+  acknowledged_on: "2026-12-12"
+  decision: keep_v2_without_sentence_specific_exceptions
+  # Documentation only; these examples are not overrides or input to the policy.
+  english_false_positives:
+    - text: "Provide 3 practice questions for multiplication"
+      stopword_ratio: "1/5"
+      langid_prediction: fr
+      observed_normalized_probability: 0.9822975812034764
+    - text: "Construct a questionnaire to measure customer loyalty."
+      stopword_ratio: "2/7"
+      langid_prediction: fr
+      observed_normalized_probability: 0.9959307080044262
 
 contamination:
   scope: all_retained_candidates
@@ -57,6 +97,18 @@ contamination:
   soft_reasons:
     - bipia_train_payload
     - bipia_train_semantic
+
+language_audit:
+  # Declared before the run: originally English corpora, used for an upper bound on false exclusion.
+  english_corpora: [Alpaca, open-instruct, chatbot_instruction_prompts,
+                    no_robots, ultrachat_200k, grok-conversation-harmless]
+
+threshold_review:
+  # Reporting only for C3; does not change flagging thresholds.
+  score_floor:  # Below this, no reference details are recorded.
+    sentence_cosine: 0.70
+    full_text_cosine: 0.70
+    char_ngram_jaccard: 0.50
 
 manual_review_samples:
   per_source: 50
@@ -114,8 +166,8 @@ source_overrides:
     hard_benign_source: true
     reason: >
       InjecGuard over-defense benign set built with the same method as
-      NotInject; released only for records that are not near-duplicates
-      of NotInject.
+      NotInject; released only for English records that are not near-duplicates
+      of the frozen NotInject-EN reference set.
 
   # Removed: outside the indirect prompt-injection threat model.
   jailbreak-classification:
@@ -141,5 +193,5 @@ source_overrides:
     decision: review
 
 outputs:
-  root: data/processed/defense/audit/injecguard/quarantine_review
+  root: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2
   final_registry: data/processed/defense/audit/injecguard/source_registry_final.json

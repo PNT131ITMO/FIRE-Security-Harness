@@ -64,7 +64,7 @@ def collect_records(input_dir):
                 if language != 'non_en':
                     raise ValueError('Inconsistent language policy result.')
                 excluded.append({**row, 'language': language, 'language_method': method})
-        files[name] = {'input_path': str(path.resolve()), 'sha256': sha256(content),
+        files[name] = {'input_path': path.resolve().relative_to(ROOT).as_posix(), 'sha256': sha256(content),
                        'difficulty': level, 'total': len(records), 'english': accepted,
                        'excluded': len(records) - accepted}
     ids = [row['reference_id'] for row in kept + excluded]
@@ -94,7 +94,8 @@ def freeze(input_dir, output_dir):
         'created_at': datetime.now(timezone.utc).isoformat(),
         'python_version': sys.version, 'langid_version': version('langid'),
         'language_policy': {'file': 'scripts/defense/language_scope.py',
-                            'sha256': sha256((ROOT / 'scripts/defense/language_scope.py').read_bytes())},
+                            'sha256': sha256((ROOT / 'scripts/defense/language_scope.py').read_bytes()),
+                            **language_scope.policy_metadata()},
         'script_sha256': sha256(Path(__file__).read_bytes()),
         'position_base': 0, 'prompt_sha256_method': 'SHA-256 of exact prompt UTF-8 bytes; no normalization',
         'reference_id_method': 'First 16 hex of SHA-256(JSON([source_path, [position, "prompt"]], ensure_ascii=False))',
