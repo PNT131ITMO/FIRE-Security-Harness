@@ -419,6 +419,18 @@ c3_threshold_extension:
     record_action: "A: hard-remove every record behind the pair"
     stop: "final extension; report A rate, no further lowering"
 
+c3_agreement_check:
+  # Both rounds were initially labeled by AI. Use the original labels before adjudication.
+  populations: {threshold_check: 43, threshold_check_extension: 62}
+  seed: 46
+  sampling: simple_random_without_replacement
+  n: 30
+  minimum_exact_human_matches: 27
+  on_failure: review_all_105
+  # The owner confirmed the first 43 pairs and requested this conservative correction.
+  adjudications:
+    E055: {original: B, revised: A, note: borderline}
+
 manual_review_samples:
   per_source: 50
   seed: 42
