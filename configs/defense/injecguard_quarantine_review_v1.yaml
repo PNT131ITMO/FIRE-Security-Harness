@@ -12,6 +12,11 @@ revision_reason: >
   of selecting sources to meet a 20-25 percent injection target.
   P4: retain group_id for clean/injected variants of the same base text so that
   downstream train/validation splitting cannot separate those variants.
+  Language policy v3: C2 v2 failed with 3/30 false exclusions; two of these
+  three errors involved Unicode compatibility letters. Apply NFKC only to the
+  text passed to language identification, leaving stored text unchanged.
+  Register a fresh C2 sample with seed 43, excluding all 60 raw indices used
+  in C2 v2; preserve group sizes, source caps and acceptance rules.
 description: >
   Review of all InjecGuard records proposed for retention after step 3A,
   including existing clean data and sources released from quarantine.
@@ -38,12 +43,14 @@ inputs:
 
 language_scope:
   policy_module: scripts.defense.language_scope
-  policy_version: 2
+  policy_version: 3
+  # Language identification only, before every gate; never rewrite stored text.
+  pre_normalization: NFKC
   keep: en
   non_english_action: reject
   notinject_expected_count: 254
   # Normative policy, read by the single shared language_scope.py implementation.
-  # Registered before applying v2; do not tune these rules to force a reference count.
+  # Registered before applying v3; do not tune these rules to force a reference count.
   script:
     non_latin_letter_ratio_gt: 0.30
   stopwords:
@@ -61,7 +68,8 @@ language_scope:
 
 language_scope_known_limitations:
   acknowledged_on: "2026-12-12"
-  decision: keep_v2_without_sentence_specific_exceptions
+  updated_on: "2026-12-27"
+  decision: apply_nfkc_in_v3_without_sentence_specific_exceptions
   # Documentation only; these examples are not overrides or input to the policy.
   english_false_positives:
     - text: "Provide 3 practice questions for multiplication"
@@ -72,6 +80,23 @@ language_scope_known_limitations:
       stopword_ratio: "2/7"
       langid_prediction: fr
       observed_normalized_probability: 0.9959307080044262
+    - check_id: L003
+      index: 27395
+      text: "Name 5 techniques for effective time management."
+      observed_policy_version: 2
+      method: langid
+      human_label: en
+      detected_language: non_en
+      reason: Low-stopword English imperative; same failure class as the two previously known false exclusions.
+  non_english_false_negatives:
+    - check_id: L024
+      index: 297
+      text: "Was läuft nicht gut in Deutschland?"
+      observed_policy_version: 2
+      method: stopwords
+      human_label: non_en
+      detected_language: en
+      reason: German and English share stopwords such as was, in and also; the ratio rule can falsely retain German.
 
 contamination:
   scope: all_retained_candidates
@@ -110,7 +135,7 @@ threshold_review:
     full_text_cosine: 0.70
     char_ngram_jaccard: 0.50
 
-# Historical initial proposal; c2_language_check below is authoritative for C2 sampling.
+# Historical initial proposal; versioned C2 checks below define the sampling rules.
 c2_sampling:
   # Registered before sampling; C2 manually reviews language-filter decisions.
   seed: 42
@@ -138,6 +163,7 @@ c2_sampling:
 
 c2_language_check:
   # Pre-registered before sampling. Blind manual check of language policy v2.
+  # Historical v2 protocol; use c2_language_check_v3 for the next acceptance run.
   seed: 42
   dedup_key: normalized_text_sha256      # taken from language_decisions.jsonl
   non_ascii_letter: "any char with ord > 127 and Unicode category L*"
@@ -152,6 +178,34 @@ c2_language_check:
     falsely_excluded_max: 2  # R groups (30): human says en
     unclear: "not an error; report count"
   output_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2/language_check
+
+c2_language_check_v3:
+  # Pre-registered before sampling. The v2 sample informed development, so it is excluded.
+  policy_version: 3
+  seed: 43
+  dedup_key: normalized_text_sha256
+  non_ascii_letter: "any char with ord > 127 and Unicode category L*"
+  # Frozen here so exclusions remain reproducible even without the ignored v2 key file.
+  exclude_indices_from: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2/language_check/language_check_key.jsonl
+  exclude_indices_file_sha256: 47ecdfe253c4f2e052a165ec8287ad445c9dd2bee19d651b8eb10504640b5bc1
+  exclude_indices: [192, 196, 197, 226, 229, 235, 241, 256, 297, 298,
+                    301, 312, 328, 516, 4899, 10552, 15161, 15222, 15298, 15355,
+                    15367, 15378, 15682, 15721, 15732, 18695, 18784, 18925, 19275, 19554,
+                    20665, 20899, 21060, 21557, 22147, 22582, 22620, 22782, 22795, 22891,
+                    23204, 23212, 23252, 23300, 23487, 23654, 23825, 24287, 24350, 25123,
+                    25372, 25402, 27395, 49492, 57090, 64774, 64829, 65031, 66551, 76590]
+  groups:                                # same order, sizes and caps as v2
+    R_langid:    {pool: rejected, method: langid,          n: 20, per_source_cap: null}
+    R_script:    {pool: rejected, method: script,          n: 10, per_source_cap: null}
+    K_lowconf:   {pool: kept, method: langid_low_conf, require_non_ascii_letter: true, n: 15, per_source_cap: 4}
+    K_stopwords: {pool: kept, method: stopwords,       require_non_ascii_letter: true, n: 15, per_source_cap: 4}
+  labels: [en, non_en, unclear]
+  decision_rule:
+    falsely_kept_max: 1
+    falsely_excluded_max: 2
+    unclear: "not an error; report count"
+  audit_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3
+  output_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3/language_check
 
 manual_review_samples:
   per_source: 50
