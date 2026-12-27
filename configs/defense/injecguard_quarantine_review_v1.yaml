@@ -410,6 +410,15 @@ c3_threshold_check:
   # The three NotInject below-band pairs are reporting only; they do not change
   # the threshold. Label A still removes every record behind the pair in any band.
 
+c3_threshold_extension:
+  # Added after C3: 10/22 far-band pairs were A, with no decline toward 0.78.
+  metric: bipia_test_sentence_cosine
+  band: {extended: [0.70, 0.78]}
+  seed: 45
+  decision_rule:
+    record_action: "A: hard-remove every record behind the pair"
+    stop: "final extension; report A rate, no further lowering"
+
 manual_review_samples:
   per_source: 50
   seed: 42
