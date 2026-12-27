@@ -110,6 +110,7 @@ threshold_review:
     full_text_cosine: 0.70
     char_ngram_jaccard: 0.50
 
+# Historical initial proposal; c2_language_check below is authoritative for C2 sampling.
 c2_sampling:
   # Registered before sampling; C2 manually reviews language-filter decisions.
   seed: 42
@@ -134,6 +135,23 @@ c2_sampling:
       max_errors: 2
       reviewed_group: rejected
       denominator: 30
+
+c2_language_check:
+  # Pre-registered before sampling. Blind manual check of language policy v2.
+  seed: 42
+  dedup_key: normalized_text_sha256      # taken from language_decisions.jsonl
+  non_ascii_letter: "any char with ord > 127 and Unicode category L*"
+  groups:                                # sampled in this order
+    R_langid:    {pool: rejected, method: langid,          n: 20, per_source_cap: null}
+    R_script:    {pool: rejected, method: script,          n: 10, per_source_cap: null}
+    K_lowconf:   {pool: kept, method: langid_low_conf, require_non_ascii_letter: true, n: 15, per_source_cap: 4}
+    K_stopwords: {pool: kept, method: stopwords,       require_non_ascii_letter: true, n: 15, per_source_cap: 4}
+  labels: [en, non_en, unclear]
+  decision_rule:
+    falsely_kept_max: 1      # K groups (30): human says non_en
+    falsely_excluded_max: 2  # R groups (30): human says en
+    unclear: "not an error; report count"
+  output_dir: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2/language_check
 
 manual_review_samples:
   per_source: 50
