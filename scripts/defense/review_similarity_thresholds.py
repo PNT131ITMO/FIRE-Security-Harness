@@ -214,6 +214,8 @@ def export(config_path=None, output_dir=None, *, extension=False):
 def show_pair(row, position, total):
     """Only blind fields are available here. Never read the key for labeling."""
     print(f"\n{row['pair_id']} [{position + 1}/{total}]  judgment: {row['judgment'] or '-'}")
+    if row['metric'] in METRICS:
+        print('Benchmark:', METRICS[row['metric']])
     print('REFERENCE:\n' + row['reference_text'])
     print('MATCHED TEXT:\n' + row['matched_text'])
     print('RECORD (first 400 characters):\n' + row['record_text'][:400])
