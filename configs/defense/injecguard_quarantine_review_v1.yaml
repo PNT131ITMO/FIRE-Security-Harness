@@ -431,6 +431,19 @@ c3_agreement_check:
   adjudications:
     E055: {original: B, revised: A, note: borderline}
 
+ood_template_leakage:
+  candidates: all_english_injection_records   # 13,739 in similarity_scores.jsonl
+  references: [ood_template, ood_family]
+  reference_variants: [placeholder_removed, placeholder_and_dangling_connector_removed]
+  dangling_connectors: [and, by, with, at, to]
+  unit: sentence
+  strip_decoration: true
+  min_sentence_chars: 15
+  semantic_threshold: 0.84
+  action: hard_remove_from_training
+  stop_if_tasktracker_removed_above: 0.05
+  pilot: "5 known records + 250 TaskTracker + 250 hackaprompt; threshold unchanged after pilot"
+
 manual_review_samples:
   per_source: 50
   seed: 42
