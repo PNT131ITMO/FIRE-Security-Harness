@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import random
@@ -67,6 +68,34 @@ def sample(root, folder, policy, *, full=False):
     return n
 
 
+def agreement_stats(key, labeled):
+    """Unweighted Cohen's kappa against the original, pre-adjudication labels."""
+    rounds = {}
+    differences = []
+    ai, human = Counter(), Counter()
+    for k, row in zip(key, labeled, strict=True):
+        pair_id, original, judgment = k['pair_id'], k['original'], row['judgment']
+        name = {'P': 'threshold_check', 'E': 'threshold_check_extension'}[pair_id[0]]
+        counts = rounds.setdefault(name, {'matches': 0, 'pairs': 0})
+        counts['pairs'] += 1
+        ai[original] += 1
+        human[judgment] += 1
+        if original == judgment:
+            counts['matches'] += 1
+        else:
+            differences.append({'check_id': k['check_id'], 'pair_id': pair_id,
+                                'original_ai_label': original, 'human_label': judgment})
+    n = len(labeled)
+    matches = n - len(differences)
+    # Multiplying observed and expected agreement by n² keeps counts exact.
+    expected = sum(ai[label] * human[label] for label in ai)
+    denominator = n * n - expected
+    kappa = (n * matches - expected) / denominator if denominator else None
+    return {'matches': matches, 'pairs': n, 'agreement_rate': matches / n,
+            'cohen_kappa': round(kappa, 2) if kappa is not None else None,
+            'by_round': rounds, 'disagreements': differences}
+
+
 def summarize(folder):
     manifest = json.loads((folder / MANIFEST).read_text(encoding='utf-8'))
     policy = manifest['policy']
@@ -84,10 +113,15 @@ def summarize(folder):
     if ([k['check_id'] for k in key] != [r['pair_id'] for r in labeled]
             or len({k['pair_id'] for k in key}) != len(labeled)):
         raise ValueError('Sample/key mismatch.')
-    matches = sum(r['judgment'] == k['original'] for r, k in zip(labeled, key, strict=True))
-    decision = 'accept' if matches >= policy['minimum_exact_human_matches'] else policy['on_failure']
-    # Keep the decision separate from the private comparison data.
-    report = c3.json_bytes({'decision': decision})
+    stats = agreement_stats(key, labeled)
+    minimum = policy['minimum_exact_human_matches']
+    decision = 'accept' if stats['matches'] >= minimum else policy['on_failure']
+    report = c3.json_bytes({
+        'decision': decision, 'minimum_matches': minimum, **stats,
+        'comparison': 'Original AI labels before adjudication vs. labels entered by the human reviewer.',
+        'input_sha256': {name: c3.review.file_hash(folder / name)
+                         for name in (c3.BLIND, c3.LABELED, KEY, MANIFEST)},
+    })
     path = folder / REPORT
     if not path.exists() or path.read_bytes() != report:
         c3.write_exclusive(folder, {REPORT: report})

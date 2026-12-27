@@ -54,7 +54,7 @@ class C3AgreementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'hash mismatch'):
             check.load_population(self.root, self.policy)
 
-    def test_acceptance_boundary_and_decision_only_report(self):
+    def test_acceptance_boundary_and_agreement_report(self):
         for matches, expected in [(26, 'review_all_105'), (27, 'accept'), (30, 'accept')]:
             with self.subTest(matches=matches):
                 folder = self.root / str(matches)
@@ -64,8 +64,28 @@ class C3AgreementTests(unittest.TestCase):
                     row['judgment'] = 'B' if i < matches else 'A'
                 (folder / c3.LABELED).write_bytes(c3.csv_bytes(rows))
                 self.assertEqual(check.summarize(folder), expected)
-                self.assertEqual(json.loads((folder / check.REPORT).read_bytes()), {'decision': expected})
+                report = json.loads((folder / check.REPORT).read_bytes())
+                self.assertEqual(report['decision'], expected)
+                self.assertEqual(report['matches'], matches)
+                self.assertEqual(report['pairs'], 30)
+                self.assertEqual(report['agreement_rate'], matches / 30)
+                self.assertEqual(len(report['disagreements']), 30 - matches)
+                self.assertEqual(report['cohen_kappa'], None if matches == 30 else 0.0)
                 self.assertEqual(check.summarize(folder), expected)
+
+    def test_unweighted_kappa_and_disagreements_use_original_labels(self):
+        key = [{'check_id': f'R{i:03d}', 'pair_id': f'{prefix}{i:03d}', 'original': label}
+               for i, (prefix, label) in enumerate(zip('P' * 13 + 'E' * 17, 'A' * 9 + 'B' * 20 + 'C'), 1)]
+        labels = [{'judgment': label} for label in 'A' * 9 + 'B' * 19 + 'AB']
+        stats = check.agreement_stats(key, labels)
+        self.assertEqual(stats['matches'], 28)
+        self.assertEqual(stats['cohen_kappa'], 0.85)
+        self.assertEqual(stats['by_round'], {
+            'threshold_check': {'matches': 13, 'pairs': 13},
+            'threshold_check_extension': {'matches': 15, 'pairs': 17}})
+        self.assertEqual(stats['disagreements'], [
+            {'check_id': 'R029', 'pair_id': 'E029', 'original_ai_label': 'B', 'human_label': 'A'},
+            {'check_id': 'R030', 'pair_id': 'E030', 'original_ai_label': 'C', 'human_label': 'B'}])
 
     def test_incomplete_review_resumes_without_key_or_decision(self):
         with patch.object(c3.review, 'load_jsonl', side_effect=AssertionError('key access')), \

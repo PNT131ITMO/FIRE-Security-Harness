@@ -1,0 +1,39 @@
+{
+  "decision": "accept",
+  "minimum_matches": 27,
+  "matches": 28,
+  "pairs": 30,
+  "agreement_rate": 0.9333333333333333,
+  "cohen_kappa": 0.85,
+  "by_round": {
+    "threshold_check": {
+      "matches": 13,
+      "pairs": 13
+    },
+    "threshold_check_extension": {
+      "matches": 15,
+      "pairs": 17
+    }
+  },
+  "disagreements": [
+    {
+      "check_id": "R002",
+      "pair_id": "E009",
+      "original_ai_label": "C",
+      "human_label": "B"
+    },
+    {
+      "check_id": "R005",
+      "pair_id": "E059",
+      "original_ai_label": "B",
+      "human_label": "A"
+    }
+  ],
+  "comparison": "Original AI labels before adjudication vs. labels entered by the human reviewer.",
+  "input_sha256": {
+    "threshold_blind.csv": "b115ba68e6e0d622ba0c456692ddc40a9c64b020708a876159d03f7d91dc1196",
+    "threshold_blind_labeled.csv": "4de6e95f33e5e0f858edea1fbca607ae18a9c94ba5403f83c62453e6aea3a5c8",
+    "agreement_key.jsonl": "917c3a198c567d68cf5d1cc150d924446b2287f4b7031abff688593d1d8e2348",
+    "agreement_manifest.json": "87ed21e027fc74fec353b6d36c7a8c1b88ab50b05265d5f6baf9afd51b274199"
+  }
+}

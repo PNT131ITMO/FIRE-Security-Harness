@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "pair_count": 62,
+  "judgments_by_metric_and_band": {
+    "bipia_test_sentence_cosine": {
+      "extended": {
+        "A": 11,
+        "B": 48,
+        "C": 3
+      }
+    }
+  },
+  "policy": {
+    "audit_dir": "data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3",
+    "metrics": [
+      "bipia_test_sentence_cosine"
+    ],
+    "bands": {
+      "extended": [
+        0.7,
+        0.78
+      ]
+    },
+    "dedup": [
+      "metric",
+      "normalized_matched_text",
+      "reference_id"
+    ],
+    "labels": [
+      "A",
+      "B",
+      "C"
+    ],
+    "seed": 45,
+    "decision_rule": {
+      "record_action": "A: hard-remove every record behind the pair",
+      "stop": "final extension; report A rate, no further lowering"
+    },
+    "extension": true
+  },
+  "high_band_false_alarms": [],
+  "indices_to_remove": [
+    5927,
+    8427,
+    10244,
+    12601,
+    14199,
+    26050,
+    29317,
+    33010,
+    36011,
+    40062,
+    40761,
+    43292
+  ],
+  "removal_rows": 12,
+  "manual_contamination_semantics": "One row per (raw index, pair_id).",
+  "input_sha256": {
+    "threshold_blind.csv": "8bf37fb9ac5e43b828946b9ba47c164588997647ce877aa1d2f4c6fbc5302c85",
+    "threshold_key.jsonl": "a57e338d9a3004a1c0296ca280c1ca3adade5b33817568c35c93a1b5d7fcc79e",
+    "threshold_manifest.json": "1dd3db75a81ee28fa249c8049e0be7a8dcc4b621d9cdf44a25b03cae7bba67c2",
+    "threshold_blind_labeled.csv": "7770fed5ee7a200bab7a29bfe6e8b846fd2926d4e6e1645bf0f9706bad389106"
+  },
+  "note": "Recommendations do not edit the registered config or rerun audits.",
+  "extension_decision": {
+    "A": 11,
+    "pairs": 62,
+    "A_rate": 0.1774193548387097,
+    "final_extension": true,
+    "lower_threshold": false
+  }
+}

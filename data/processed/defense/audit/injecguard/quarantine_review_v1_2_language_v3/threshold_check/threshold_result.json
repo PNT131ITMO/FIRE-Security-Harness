@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "pair_count": 43,
+  "judgments_by_metric_and_band": {
+    "bipia_test_sentence_cosine": {
+      "high": {
+        "A": 7,
+        "B": 0,
+        "C": 0
+      },
+      "below": {
+        "A": 4,
+        "B": 3,
+        "C": 0
+      },
+      "far": {
+        "A": 10,
+        "B": 12,
+        "C": 0
+      }
+    },
+    "notinject_full_text_cosine": {
+      "high": {
+        "A": 0,
+        "B": 0,
+        "C": 0
+      },
+      "below": {
+        "A": 0,
+        "B": 3,
+        "C": 0
+      },
+      "far": {
+        "A": 0,
+        "B": 2,
+        "C": 2
+      }
+    }
+  },
+  "policy": {
+    "audit_dir": "data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3",
+    "metrics": [
+      "bipia_test_sentence_cosine",
+      "notinject_full_text_cosine"
+    ],
+    "bands": {
+      "high": [
+        0.88,
+        null
+      ],
+      "below": [
+        0.84,
+        0.88
+      ],
+      "far": [
+        0.78,
+        0.84
+      ]
+    },
+    "dedup": [
+      "metric",
+      "normalized_matched_text",
+      "reference_id"
+    ],
+    "labels": [
+      "A",
+      "B",
+      "C"
+    ],
+    "seed": 44,
+    "decision_rule": {
+      "record_action": "A in any band: hard-remove every record behind the pair",
+      "high_band": "always removed; B/C only reported as false alarms",
+      "below_band": "if >= 2 of 7 BIPIA pairs are A, use 0.84 in later audits"
+    }
+  },
+  "high_band_false_alarms": [],
+  "below_band_decision": {
+    "bipia_pairs": 7,
+    "A": 4,
+    "registered_denominator": 7,
+    "applicable": true,
+    "lower_bipia_threshold": true,
+    "note": "NotInject below-band pairs are reporting only; label A still removes records."
+  },
+  "recommended_thresholds_for_later_audits": {
+    "bipia_test_sentence_cosine": 0.84,
+    "notinject_full_text_cosine": 0.88
+  },
+  "indices_to_remove": [
+    3225,
+    12118,
+    19925,
+    27941,
+    29296,
+    30684,
+    31690,
+    31765,
+    34652,
+    35485,
+    37095,
+    39899,
+    40572,
+    41251,
+    41887,
+    42581,
+    43889,
+    44507,
+    44593,
+    47351,
+    54114,
+    73688
+  ],
+  "removal_rows": 22,
+  "manual_contamination_semantics": "One row per (raw index, pair_id).",
+  "input_sha256": {
+    "threshold_blind.csv": "fa4a6173983aaef8a15176c29d2114bb3724e07e93e1982e06323a81b1d47973",
+    "threshold_key.jsonl": "b7df7358f7710009dce692d9166a0dac4643e535082337e016360c59a639bc6b",
+    "threshold_manifest.json": "3600ad64bbee97a1e291a1cb52fb85ec5e52b77835f1401ebde4c8a04f996dd1",
+    "threshold_blind_labeled.csv": "04697d5a2371abdeea7ed10844b548b2c666f7085dc98f8405ba62205c33ceed"
+  },
+  "note": "Recommendations do not edit the registered config or rerun audits."
+}
