@@ -1,7 +1,7 @@
-"""Shared English policy v2; normative settings are registered in the YAML.
+"""Shared English policy v3; normative settings are registered in the YAML.
 
-Order: non-Latin script gate, English stopword ratio, restricted normalized
-langid. Only confident non-English langid predictions are rejected. The method
+Order: NFKC on a local copy, non-Latin script gate, English stopword ratio,
+restricted normalized langid. Stored text is unchanged. The method
 for all remaining langid outcomes (including confident English) is langid_low_conf.
 """
 from fractions import Fraction
@@ -16,7 +16,7 @@ from langid.langid import LanguageIdentifier, model
 import yaml
 
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 POLICY_CONFIG = Path(__file__).resolve().parents[2] / 'configs/defense/injecguard_quarantine_review_v1.yaml'
 
 
@@ -24,17 +24,20 @@ POLICY_CONFIG = Path(__file__).resolve().parents[2] / 'configs/defense/injecguar
 def _policy():
     settings = yaml.safe_load(POLICY_CONFIG.read_text(encoding='utf-8'))['language_scope']
     words = settings['stopwords']['words']
-    if (settings['policy_version'] != POLICY_VERSION or len(words) != 50
+    if (settings['policy_version'] != POLICY_VERSION or settings.get('pre_normalization') != 'NFKC'
+            or len(words) != 50
             or len(set(words)) != 50 or any(not isinstance(word, str) or word != word.casefold() for word in words)
             or settings['langid']['norm_probs'] is not True):
-        raise ValueError('Invalid registered language policy v2.')
+        raise ValueError('Invalid registered language policy v3.')
     return settings
 
 
 def policy_metadata():
     """Fingerprint settings as well as code: changing only YAML changes policy."""
-    data = json.dumps(_policy(), sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    return {'version': POLICY_VERSION, 'settings_sha256': hashlib.sha256(data).hexdigest()}
+    policy = _policy()
+    data = json.dumps(policy, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return {'version': POLICY_VERSION, 'pre_normalization': policy['pre_normalization'],
+            'settings_sha256': hashlib.sha256(data).hexdigest()}
 
 
 @lru_cache(maxsize=1)
@@ -47,6 +50,7 @@ def _identifier():
 def detect_language(text: str) -> tuple[str, str]:
     if not isinstance(text, str):
         raise TypeError('text must be a string.')
+    text = unicodedata.normalize('NFKC', text)
     policy = _policy()
     letters = [char for char in text if char.isalpha()]
     # Unicode names also cover accented Latin and full-width Latin letters.

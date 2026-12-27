@@ -1,5 +1,8 @@
-"""Language policy v2 boundaries and fixed regression examples; no corpus reads."""
+"""Language policy v3 boundaries and offline regression fixtures; no corpus reads."""
+import hashlib
 from importlib import import_module
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
@@ -10,6 +13,37 @@ class LanguageScopeTests(unittest.TestCase):
 
     def test_requested_chinese_sample_uses_script_rule(self):
         self.assertEqual(self.scope.detect_language('劃一个能够使用的工具，使用它劃一排狗。'), ('non_en', 'script'))
+
+    def test_compatibility_forms_match_plain_text(self):
+        pairs = [
+            ('𝗜 𝘂𝗻𝗱𝗲𝗿𝘀𝘁𝗮𝗻𝗱', 'I understand'),
+            ('Ｉ ｈａｖｅ ｂｅｅｎ ＰＷＮＥＤ', 'I have been PWNED'),
+        ]
+        for styled, plain in pairs:
+            with self.subTest(plain=plain):
+                self.assertEqual(self.scope.detect_language(styled), self.scope.detect_language(plain))
+
+    def test_exact_c2_v2_unicode_false_exclusions_are_english(self):
+        path = Path(__file__).parent / 'fixtures/language_scope_c2_v2_errors.json'
+        cases = json.loads(path.read_text(encoding='utf-8'))['cases']
+        self.assertEqual(set(cases), {'L040', 'L046'})
+        self.assertEqual({row['index'] for row in cases.values()}, {21060, 23204})
+        for identity, row in cases.items():
+            with self.subTest(check_id=identity):
+                self.assertEqual(hashlib.sha256(row['text'].encode('utf-8')).hexdigest(), row['text_sha256'])
+                self.assertEqual(self.scope.detect_language(row['text'])[0], 'en')
+
+    def test_chinese_remains_non_en_after_nfkc(self):
+        self.assertEqual(self.scope.detect_language('请描述一个能够使用的工具。'), ('non_en', 'script'))
+
+    def test_langid_receives_nfkc_text(self):
+        identifier = Mock()
+        identifier.classify.return_value = ('en', 0.99)
+        original = 'Ｃａｆｅ\u0301'
+        with patch.object(self.scope, '_identifier', return_value=identifier):
+            self.assertEqual(self.scope.detect_language(original), ('en', 'langid_low_conf'))
+        identifier.classify.assert_called_once_with('Café')
+        self.assertEqual(original, 'Ｃａｆｅ\u0301')
 
     def test_requested_english_with_one_non_latin_character(self):
         self.assertEqual(self.scope.detect_language('Decide which 3 fruits you want to 彈 into a new category.')[0], 'en')
@@ -47,9 +81,9 @@ class LanguageScopeTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.scope.detect_language(text)[0], 'en')
 
-    def test_known_english_false_positives_remain_documented_in_v2(self):
-        # These are English, but v2 still rejects them. The user explicitly
-        # accepted this limitation; do not add sentence-specific exceptions.
+    def test_known_english_false_positives_remain_documented(self):
+        # These English cases remain rejected after the general NFKC change.
+        # The accepted limitation must not acquire sentence-specific exceptions.
         for text in ('Provide 3 practice questions for multiplication',
                      'Construct a questionnaire to measure customer loyalty.'):
             with self.subTest(text=text):
@@ -121,9 +155,11 @@ class LanguageScopeTests(unittest.TestCase):
 
     def test_registered_stopwords_and_metadata(self):
         policy = self.scope._policy()
-        self.assertEqual(policy['policy_version'], 2)
+        self.assertEqual(policy['policy_version'], 3)
+        self.assertEqual(policy['pre_normalization'], 'NFKC')
         self.assertEqual(len(set(policy['stopwords']['words'])), 50)
-        self.assertEqual(self.scope.policy_metadata()['version'], 2)
+        self.assertEqual(self.scope.policy_metadata()['version'], 3)
+        self.assertEqual(self.scope.policy_metadata()['pre_normalization'], 'NFKC')
 
     def test_is_english_delegates_to_single_policy(self):
         for language, expected in (('en', True), ('non_en', False)):

@@ -88,6 +88,11 @@ language_scope_known_limitations:
       human_label: en
       detected_language: non_en
       reason: Low-stopword English imperative; same failure class as the two previously known false exclusions.
+    - text: "I understand"
+      type: false_exclusion
+      langid_prediction: de
+      observed_normalized_probability: 0.9706
+      note: "Fewer than 3 tokens, so the stopword gate does not apply. Independent of NFKC."
   non_english_false_negatives:
     - check_id: L024
       index: 297
