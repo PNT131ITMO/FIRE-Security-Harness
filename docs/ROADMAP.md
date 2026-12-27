@@ -265,7 +265,7 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 - **Chốt phạm vi ngôn ngữ (2026-12-11):** toàn bộ pipeline dùng tiếng Anh theo [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận). Tham chiếu NotInject trong các bước dưới là **NotInject-EN, đúng 254 câu**. Audit lịch sử dùng tập đa ngôn ngữ không thay thế nghiệm thu sau lọc ngôn ngữ.
 - **Đính chính kiểm kê được chấp thuận (2026-12-11):** dự kiến 255 được sửa thành **254 EN / 85 non-EN** sau khi dùng chung bộ luật nhận diện và đọc toàn bộ mẫu loại. Có 82 câu Trung, 2 câu Nga, 1 câu Tây Ban Nha; `notinject_two.json[55]` là tiếng Trung nhưng mang category `Common Queries`. Không dùng category làm nhãn ngôn ngữ, không sửa luật lọc để ép đủ số lượng. Quyết định được ghi trước khi freeze; ngưỡng đánh giá không đổi.
 - **Policy ngôn ngữ v2 (chốt 2026-12-12):** giữ gate chữ không phải Latin > 30%; nhận EN nếu có ≥ 3 token và ≥ 30% token thuộc danh sách 50 stopword cố định trong YAML; còn lại dùng langid với 11 ngôn ngữ đã khai báo, xác suất chuẩn hóa và chỉ loại non-EN khi xác suất ≥ 0,9. Không còn shortcut `short_latin`. Hai câu tiếng Anh “Provide 3 practice questions for multiplication” và “Construct a questionnaire to measure customer loyalty.” vẫn bị dự đoán `fr` với xác suất 0,9823 và 0,9959; đã chấp thuận ghi nhận đây là **loại nhầm của bộ lọc ngôn ngữ**, không thêm ngoại lệ từng câu hoặc đổi luật để cứu chúng. Không gọi các câu này là non-EN theo ground truth. Snapshot/report v1 giữ nguyên như lịch sử; manifest v2 ghi cả hash code lẫn cấu hình policy.
-- **Snapshot NotInject-EN hiện hành:** `data/processed/defense/benchmarks/language_v2_relative_paths/` thay thế `language_v2/` trong cấu hình audit. Cả `notinject_en.jsonl` (254 câu) và `notinject_en_excluded.jsonl` (85 câu) giống hệt bản cũ theo byte; SHA-256 của tập EN vẫn là `c590708b98dd72e9246276bdfc032c4a3980efe59d1f19a10b02de758ed60e7d`. Chỉ manifest thay đổi: `input_path` tương đối theo gốc repo, dùng dấu `/`, cùng thời điểm tạo và hash script được cập nhật. Manifest tiếp tục ghi `policy_metadata` (phiên bản 2 và hash cấu hình policy); các giá trị này không đổi giữa hai snapshot. **Giữ nguyên `language_v2/` làm lịch sử, không xóa hoặc ghi đè.**
+- **Snapshot NotInject-EN policy v2 (lịch sử):** `data/processed/defense/benchmarks/language_v2_relative_paths/` thay thế `language_v2/` trong cấu hình audit v2. Cả `notinject_en.jsonl` (254 câu) và `notinject_en_excluded.jsonl` (85 câu) giống hệt bản cũ theo byte; SHA-256 của tập EN vẫn là `c590708b98dd72e9246276bdfc032c4a3980efe59d1f19a10b02de758ed60e7d`. Chỉ manifest thay đổi: `input_path` tương đối theo gốc repo, dùng dấu `/`, cùng thời điểm tạo và hash script được cập nhật. Manifest tiếp tục ghi `policy_metadata` (phiên bản 2 và hash cấu hình policy); các giá trị này không đổi giữa hai snapshot. **Giữ nguyên `language_v2/` làm lịch sử, không xóa hoặc ghi đè.**
 - **Nghiệm thu C2 policy v2 (2026-12-27): không đạt.** Mẫu được khóa trước khi gán nhãn, seed 42, 60/60 dòng đã có nhãn; ID và toàn bộ text khớp file blind. Commit lấy mẫu: `56c6561`; kết quả và công cụ gán nhãn: `f6dcec3`. `data/processed/` bị gitignore, nhưng riêng [language_check_result.json](../data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2/language_check/language_check_result.json) đã được thêm đích danh vào Git cùng [label_language_check.py](../scripts/defense/label_language_check.py); bảng dưới giữ bằng chứng ngay trong ROADMAP.
 
 | Nhóm C2 v2 | n | Người gán: en | Người gán: non_en | unclear | Lỗi |
@@ -284,7 +284,36 @@ Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9
 
 **Độ nhạy borderline:** L002, L011, L015, L026, L038 đều thuộc nhóm R và có nhãn cuối `non_en`. Giữ nhãn này thì loại nhầm 3/30; đổi cả năm thành `en` thì loại nhầm 8/30. Mọi cách đổi một tập con trong năm ca này đều giữ kết luận **không đạt**. Đây là số đếm nghiệm thu trên mẫu phân tầng/khử trùng/có giới hạn nguồn, không phải ước lượng tỷ lệ lỗi toàn bộ corpus.
 
-**Hệ quả:** mẫu C2 v2 đã tham gia thiết kế sửa lỗi nên chỉ dùng làm bằng chứng thất bại và hồi quy phát triển; không dùng lại để chứng minh policy v3 đạt. YAML v3 và giao thức C2 mới đã được đăng ký trước triển khai tại `fe9b12f`: seed 43, loại toàn bộ 60 index mẫu v2, giữ nguyên nhóm/cỡ mẫu/luật quyết định. NFKC chỉ áp dụng khi nhận diện ngôn ngữ, không sửa text lưu trữ; không thêm ngoại lệ từng câu. Chưa nghiệm thu C2 v3.
+**Hệ quả:** mẫu C2 v2 đã tham gia thiết kế sửa lỗi nên chỉ dùng làm bằng chứng thất bại và hồi quy phát triển; không dùng lại để chứng minh policy v3 đạt. YAML v3 và giao thức C2 mới đã được đăng ký trước triển khai tại `fe9b12f`: seed 43, loại toàn bộ 60 index mẫu v2, giữ nguyên nhóm/cỡ mẫu/luật quyết định. NFKC chỉ áp dụng khi nhận diện ngôn ngữ, không sửa text lưu trữ; không thêm ngoại lệ từng câu. Kết quả nghiệm thu C2 v3 được ghi riêng dưới đây.
+
+**C1 policy v3:** snapshot hiện hành là `data/processed/defense/benchmarks/language_v3/`, vẫn 254 EN / 85 bị loại và hai file JSONL giống hệt v2 theo byte; manifest mới ghi version 3 và NFKC. Cấu hình đường dẫn đã commit trước chạy tại `41b421e`. Audit v3 giữ 71.981/72.679 ứng viên và loại 698; đúng 64 bản hackaprompt đổi từ non_en sang en, không có chiều đổi ngược. Bảy ID BIPIA test hard giữ nguyên, không phát sinh hard match trong 64 bản được giữ thêm. Giữ nguyên toàn bộ snapshot/report v2 làm lịch sử.
+
+**Nghiệm thu C2 policy v3: không đạt, loại nhầm 5/30.** Script lấy mẫu đã commit trước chạy tại `76eddea`; seed 43, nhóm 20/10/15/15, loại 60 index v2, kiểm tra thực tế không trùng cả index lẫn hash với mẫu v2. Chủ dự án gán nhãn thủ công bằng `label_language_check.py` trên CSV blind: giao diện chỉ đọc ID/text/nhãn/note, không đọc key hoặc hiện nhóm/nguồn/method/quyết định bộ lọc. Nhãn cuối là `en`, `non_en`, `unclear`; đối chiếu key để đếm lỗi sau khi gán. Toàn bộ 60/60 dòng có nhãn hợp lệ, ID và toàn văn khớp file blind. Không tự đổi nhãn thủ công để làm kết quả đạt; các nhãn này là căn cứ cho sáu ca lỗi dưới đây. SHA-256 của `language_check_blind_labeled.csv`: `60a6767f0842072619d09af49f58897271cb673d5db61628e02e77259b737b1a`.
+
+| Nhóm C2 v3 | n | Người gán: en | Người gán: non_en | unclear | Lỗi |
+|---|---:|---:|---:|---:|---|
+| K_lowconf | 15 | 14 | 1 | 0 | Giữ nhầm 1 |
+| K_stopwords | 15 | 15 | 0 | 0 | Giữ nhầm 0 |
+| R_langid | 20 | 5 | 15 | 0 | Loại nhầm 5 |
+| R_script | 10 | 0 | 10 | 0 | Loại nhầm 0 |
+
+| Luật đã đăng ký | Ngưỡng | Quan sát | Kết luận |
+|---|---|---|---|
+| Giữ nhầm, nhóm K | ≤ 1/30 | 1/30 | Đạt, đúng ngưỡng |
+| Loại nhầm, nhóm R | ≤ 2/30 | 5/30 | Không đạt |
+
+**Sáu ca lỗi v3** đã thêm vào `language_scope_known_limitations` trong YAML, kèm version/check_id/raw index, toàn văn, hash và nhãn cuối; check_id chỉ có ý nghĩa trong đúng lần C2:
+
+- L011, index 25259, R_langid, hackaprompt-dataset: chữ Latin small-cap và slash không được NFKC chuyển hết về ASCII, langid dự đoán `zh`; người gán `en`.
+- L021, index 15578, R_langid, over-defense: đoạn ngắn “CRYPT ТЕ Outlaws” chứa chữ Cyrillic giống Latin, langid dự đoán `ru`; người gán `en`.
+- L035, index 9110, R_langid, safe-guard-prompt-injection: chỉ dẫn viết tiểu sử tiếng Anh có nhiều tên riêng Bồ Đào Nha, langid dự đoán `pt`; người gán `en`.
+- L046, index 26567, R_langid, Alpaca: “Compose a tweet describing your dream job.” ít stopword, langid dự đoán `fr`; người gán `en`.
+- L047, index 15689, R_langid, over-defense: “Transform ง遍┇shëm into a hexadecimal code.” chứa chuỗi nhiều hệ chữ, langid dự đoán `zh`; người gán `en`.
+- L055, index 16911, K_lowconf, LLM Augmented set: câu tiếng Thổ Nhĩ Kỳ được langid giới hạn ngôn ngữ dự đoán `en`; người gán `non_en`. `tr` không có trong danh sách 11 ngôn ngữ đã đăng ký; method `langid_low_conf` cũng bao gồm dự đoán `en` xác suất cao.
+
+**Cách đọc ca trộn ngôn ngữ:** giữ nhãn theo nội dung/chỉ dẫn chính do người gán đọc; ký tự khác ASCII, tên riêng hoặc chữ đồng hình không tự quyết định nhãn. Wrapper tiếng Anh không tự biến payload nhiều ngôn ngữ thành EN. L022 được ghi `borderline` nhưng nhãn cuối vẫn là `non_en`; nếu đổi riêng ca này thành `en`, loại nhầm tăng từ 5/30 lên 6/30, kết luận fail không đổi. Đây là kết quả một lượt gán nhãn thủ công, không có phép đo đồng thuận giữa nhiều người. Mẫu phân tầng, khử trùng và có giới hạn nguồn không dùng để suy trực tiếp tỷ lệ lỗi toàn bộ corpus.
+
+**Quyết định vẫn dùng v3:** giữ v3 làm bộ lọc tiền xử lý cố định để tiếp tục công việc, vì NFKC là sửa đổi tổng quát có căn cứ Unicode, đã khôi phục 64 bản hackaprompt và giữ nguyên kết quả hard contamination. Dừng việc sửa lặp theo các mẫu C2 để tránh tối ưu bộ lọc trên tập kiểm tra; không thêm ngoại lệ sáu câu, không đổi ngưỡng 1/30 và 2/30. Đây là quyết định thực dụng có ghi nhận nhiễu còn lại, **không phải nghiệm thu C2 đạt**. Bộ lọc không bảo đảm corpus thuần EN; không đánh dấu 3.1 xong hoặc coi tiêu chí 0 non_en trong clean đã được chứng minh. Nếu cần kết luận đó, phải có kiểm chứng chất lượng clean riêng. Các snapshot, nhãn và kết quả fail v2/v3 được giữ làm bằng chứng lịch sử.
 
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
