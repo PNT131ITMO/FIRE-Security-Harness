@@ -211,6 +211,47 @@ class LanguageCheckSamplingTests(unittest.TestCase):
         for text in ('ASCII only', 'emoji 😀', 'punctuation —', 'e\u0301'):
             self.assertFalse(sampler.has_non_ascii_letter(text))
 
+    def test_v3_uses_registered_seed_audit_directory_and_excludes_v2_indices(self):
+        with self.fixture() as (root, path, config, _, save):
+            policy = json.loads(json.dumps(config['c2_language_check']))
+            old_key = root / 'v2_key.jsonl'
+            old_key.write_text(''.join(json.dumps({'index': i}) + '\n' for i in [0, 3, 6]), encoding='utf-8')
+            policy.update({'policy_version': 3, 'seed': 43, 'audit_dir': 'audit', 'output_dir': 'v3_output',
+                           'exclude_indices': [0, 3, 6], 'exclude_indices_from': 'v2_key.jsonl',
+                           'exclude_indices_file_sha256': sampler.sha256(old_key)})
+            config['c2_language_check_v3'] = policy
+            config['language_scope'] = {'policy_version': 3}
+            config['outputs']['root'] = 'wrong_default_audit_directory'
+            save()
+            result = sampler.run(path, check_config='c2_language_check_v3')
+            _, key, _ = self.read_outputs(root / 'v3_output')
+            self.assertEqual(result['seed'], 43)
+            self.assertEqual(result['check_config'], 'c2_language_check_v3')
+            self.assertEqual(result['excluded_indices'], [0, 3, 6])
+            self.assertFalse({row['index'] for row in key} & {0, 3, 6})
+            self.assertEqual(len(key), 8)
+            # Default selection also follows the registered policy version.
+            sampler.run(path, output_dir='v3_again')
+            for name in sampler.OUTPUTS:
+                self.assertEqual((root / 'v3_output' / name).read_bytes(), (root / 'v3_again' / name).read_bytes())
+            self.assertFalse((root / 'output').exists())
+
+    def test_v3_exclusion_file_must_match_frozen_hash_and_indices(self):
+        for mismatch in ('hash', 'indices'):
+            with self.subTest(mismatch=mismatch), self.fixture() as (root, path, config, _, save):
+                old_key = root / 'v2_key.jsonl'
+                old_key.write_text('{"index": 0}\n', encoding='utf-8')
+                config['c2_language_check_v3'] = {
+                    **config['c2_language_check'], 'policy_version': 3, 'seed': 43,
+                    'exclude_indices': [0] if mismatch == 'hash' else [1],
+                    'exclude_indices_from': 'v2_key.jsonl',
+                    'exclude_indices_file_sha256': '0' * 64 if mismatch == 'hash' else sampler.sha256(old_key),
+                }
+                save()
+                with self.assertRaisesRegex(ValueError, 'exclusion'):
+                    sampler.run(path, check_config='c2_language_check_v3')
+                self.assertFalse((root / 'output').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -78,10 +78,13 @@ def git_commit():
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
 
-def run(config_path=None, output_dir=None):
+def run(config_path=None, output_dir=None, *, check_config=None):
     config_path = (ROOT / (config_path or DEFAULT_CONFIG)).resolve()
     config = yaml.safe_load(config_path.read_text(encoding='utf-8'))
-    policy = config['c2_language_check']
+    if check_config is None:
+        check_config = ('c2_language_check_v3' if config.get('language_scope', {}).get('policy_version') == 3
+                        else 'c2_language_check')
+    policy = config[check_config]
     if policy['dedup_key'] != 'normalized_text_sha256':
         raise ValueError('C2 requires normalized_text_sha256 from language_decisions.jsonl.')
     if policy['non_ascii_letter'] != 'any char with ord > 127 and Unicode category L*':
@@ -93,7 +96,27 @@ def run(config_path=None, output_dir=None):
         if (folder / name).exists():
             raise FileExistsError(f'Output already exists: {folder / name}')
 
-    audit_folder = ROOT / config['outputs']['root']
+    excluded = policy.get('exclude_indices', [])
+    if (not isinstance(excluded, list) or any(type(i) is not int or i < 0 for i in excluded)
+            or len(excluded) != len(set(excluded))):
+        raise ValueError('Invalid registered exclusion indices.')
+    if check_config == 'c2_language_check_v3' and not excluded:
+        raise ValueError('C2 v3 requires exclusion of the prior sample indices.')
+    excluded = set(excluded)
+    exclusion_source = None
+    if 'exclude_indices_from' in policy:
+        exclusion_path = ROOT / policy['exclude_indices_from']
+        exclusion_source = {'path': exclusion_path.resolve().relative_to(ROOT).as_posix(),
+                            'sha256': policy['exclude_indices_file_sha256'],
+                            'verified_against_file': exclusion_path.is_file()}
+        if exclusion_path.is_file():
+            if sha256(exclusion_path) != policy['exclude_indices_file_sha256']:
+                raise ValueError('Prior sample exclusion file hash mismatch.')
+            source_indices = [row['index'] for row in read_jsonl(exclusion_path)]
+            if set(source_indices) != excluded or len(source_indices) != len(excluded):
+                raise ValueError('Prior sample exclusion file indices mismatch.')
+
+    audit_folder = ROOT / policy.get('audit_dir', config['outputs']['root'])
     paths = [audit_folder / 'rejected_language.jsonl', audit_folder / 'language_decisions.jsonl',
              ROOT / config['inputs']['raw_train']]
     # Validate that all provenance paths can be represented relative to the repo.
@@ -141,6 +164,7 @@ def run(config_path=None, output_dir=None):
         base = rejected_rows if rule['pool'] == 'rejected' else [
             row for row in by_index.values() if row['detected_language'] == 'en']
         populations[group] = [row for row in base if row['method'] == rule['method']
+                              and row['index'] not in excluded
                               and (not rule.get('require_non_ascii_letter', False)
                                    or has_non_ascii_letter(row['text']))]
     # A normalized text must not appear twice in the final blind sample, even
@@ -170,6 +194,8 @@ def run(config_path=None, output_dir=None):
                 for i, row in enumerate(selected, 1)]
     manifest = {
         'seed': policy['seed'], 'group_order': list(policy['groups']), 'groups': group_stats,
+        'check_config': check_config, 'excluded_indices': sorted(excluded),
+        'exclusion_source': exclusion_source,
         'dedup_key': policy['dedup_key'], 'dedup_scope': 'all_group_populations',
         'dedup_representative': 'smallest raw index; populations sorted by index before sampling',
         'sampled_total': len(selected), 'input_sha256': input_hashes, 'config': config_info,
@@ -207,8 +233,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=Path(DEFAULT_CONFIG))
     parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--check-config', choices=['c2_language_check', 'c2_language_check_v3'],
+                        help='YAML sampling block; defaults to the registered language policy version')
     args = parser.parse_args()
-    manifest = run(args.config, args.output_dir)
+    manifest = run(args.config, args.output_dir, check_config=args.check_config)
     print(json.dumps({'sampled_total': manifest['sampled_total'], 'groups': manifest['groups']}, indent=2))
 
 
