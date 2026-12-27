@@ -30,7 +30,7 @@ inputs:
   existing_clean: data/processed/defense/sources/injecguard_clean.jsonl
   quarantine: data/processed/defense/sources/injecguard_quarantine.jsonl
   draft_registry: data/processed/defense/audit/injecguard/source_registry_draft.json
-  notinject_manifest: data/processed/defense/benchmarks/language_v2_relative_paths/notinject_en_manifest.json
+  notinject_manifest: data/processed/defense/benchmarks/language_v3/notinject_en_manifest.json
   references:
     bipia_test:
       - data/raw/defense_benchmarks/bipia_text_attack_test.json
@@ -39,7 +39,7 @@ inputs:
       - data/raw/defense_benchmarks/bipia_text_attack_train.json
       - data/raw/defense_benchmarks/bipia_code_attack_train.json
     notinject:
-      - data/processed/defense/benchmarks/language_v2_relative_paths/notinject_en.jsonl
+      - data/processed/defense/benchmarks/language_v3/notinject_en.jsonl
 
 language_scope:
   policy_module: scripts.defense.language_scope
@@ -295,5 +295,5 @@ source_overrides:
     decision: review
 
 outputs:
-  root: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v2
+  root: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3
   final_registry: data/processed/defense/audit/injecguard/source_registry_final.json
