@@ -15,7 +15,7 @@ from scripts.defense import review_similarity_thresholds as c3
 
 class SimilarityThresholdTests(unittest.TestCase):
     @contextmanager
-    def fixture(self, seven_below=False):
+    def fixture(self, seven_below=False, extension=False):
         with TemporaryDirectory() as directory, patch.object(c3, 'ROOT', Path(directory)), \
                 patch('socket.socket.connect', side_effect=AssertionError('network')):
             root = Path(directory)
@@ -23,7 +23,16 @@ class SimilarityThresholdTests(unittest.TestCase):
                 {'reference_id': 'bipia-ref', 'text': 'Synthetic BIPIA reference.', 'group': 'bipia_test'},
                 {'reference_id': 'ni-ref', 'text': 'Synthetic NotInject reference.', 'group': 'notinject'},
             ]
-            if seven_below:
+            if extension:
+                records = [
+                    ('Shared matching sentence. First record context.', 0.70, None),
+                    ('SHARED matching sentence. Second record context.', 0.70, None),
+                    ('Another matching sentence.', 0.779999, None),
+                    ('Already in the original census.', 0.78, None),
+                    ('Below the lower boundary.', 0.699999, None),
+                    ('NotInject is out of scope.', None, 0.72),
+                ]
+            elif seven_below:
                 records = [(f'Unique below sentence number {i}.', 0.85, None) for i in range(7)]
                 records += [(f'NotInject candidate number {i}.', None, 0.85) for i in range(3)]
             else:
@@ -68,6 +77,11 @@ class SimilarityThresholdTests(unittest.TestCase):
             config = {'c3_threshold_check': policy, 'contamination': {'sentence_min_chars': 1},
                       'inputs': {'raw_train': 'raw.json', 'notinject_manifest': 'manifest.json',
                                  'references': {'all': ['refs.json']}}}
+            if extension:
+                config['c3_threshold_extension'] = {
+                    'metric': 'bipia_test_sentence_cosine', 'band': {'extended': [0.70, 0.78]}, 'seed': 45,
+                    'decision_rule': {'record_action': 'A: hard-remove every record behind the pair',
+                                      'stop': 'final extension; report A rate, no further lowering'}}
             config_path = root / 'config.yaml'
             config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding='utf-8')
             with patch.object(c3.review, 'load_references', return_value=references), \
@@ -190,6 +204,37 @@ class SimilarityThresholdTests(unittest.TestCase):
                 self.assertEqual((case.folder / name).read_bytes(), (case.root / 'second' / name).read_bytes())
             with self.assertRaises(FileExistsError):
                 c3.export(case.config)
+
+    def test_extension_is_separate_and_only_includes_bipia_in_half_open_band(self):
+        with self.fixture(extension=True) as case:
+            c3.export(case.config)
+            original = {p.name: p.read_bytes() for p in case.folder.iterdir()}
+            manifest = c3.export(case.config, extension=True)
+            folder = case.folder.with_name('threshold_check_extension')
+            self.assertEqual(manifest['seed'], 45)
+            self.assertEqual(manifest['by_metric_and_band'], {'bipia_test_sentence_cosine': {'extended': 2}})
+            key = c3.review.load_jsonl(folder / c3.KEY)
+            self.assertEqual(sorted(r['indices'] for r in key), [[0, 1], [2]])
+            self.assertEqual({r['pair_id'] for r in key}, {'E001', 'E002'})
+            self.assertEqual({p.name: p.read_bytes() for p in case.folder.iterdir()}, original)
+            with self.assertRaises(FileExistsError):
+                c3.export(case.config, extension=True)
+
+    def test_extension_counts_pairs_for_rate_but_removes_all_records_behind_A(self):
+        with self.fixture(extension=True) as case:
+            c3.export(case.config, extension=True)
+            folder = case.folder.with_name('threshold_check_extension')
+            key = c3.review.load_jsonl(folder / c3.KEY)
+            merged = next(r for r in key if len(r['indices']) == 2)
+            self.judgments(folder, {merged['pair_id']: 'A'}, default='C')
+            with redirect_stdout(io.StringIO()):
+                result = c3.summarize(folder)
+            self.assertEqual(result['indices_to_remove'], [0, 1])
+            self.assertEqual(result['extension_decision'], {
+                'A': 1, 'pairs': 2, 'A_rate': 0.5, 'final_extension': True, 'lower_threshold': False})
+            self.assertNotIn('below_band_decision', result)
+            self.assertNotIn('recommended_thresholds_for_later_audits', result)
+            self.assertEqual(len(c3.review.load_jsonl(folder / 'manual_contamination.jsonl')), 2)
 
     def test_label_is_blind_resumable_and_supports_back_skip_quit(self):
         with self.fixture() as case:

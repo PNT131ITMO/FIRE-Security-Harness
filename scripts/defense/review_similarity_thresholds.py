@@ -31,7 +31,7 @@ METRICS = {'bipia_test_sentence_cosine': 'bipia_test', 'notinject_full_text_cosi
 BELOW_RULE = 'if >= 2 of 7 BIPIA pairs are A, use 0.84 in later audits'
 
 
-def load_config(path=None):
+def load_config(path=None, *, extension=False):
     path = (ROOT / (path or DEFAULT_CONFIG)).resolve()
     config = yaml.safe_load(path.read_text(encoding='utf-8'))
     policy = config['c3_threshold_check']
@@ -43,11 +43,22 @@ def load_config(path=None):
                 'high_band': 'always removed; B/C only reported as false alarms', 'below_band': BELOW_RULE}
             or type(policy['seed']) is not int):
         raise ValueError('Unsupported C3 protocol; register and implement rule changes explicitly.')
+    if extension:
+        extra = config.get('c3_threshold_extension')
+        if extra != {
+                'metric': 'bipia_test_sentence_cosine', 'band': {'extended': [0.70, 0.78]}, 'seed': 45,
+                'decision_rule': {'record_action': 'A: hard-remove every record behind the pair',
+                                  'stop': 'final extension; report A rate, no further lowering'}}:
+            raise ValueError('Missing or unsupported C3 extension protocol.')
+        # Inherit the original audit, deduplication and labeling rules only.
+        policy = {**policy, 'extension': True, 'metrics': [extra['metric']], 'bands': extra['band'],
+                  'seed': extra['seed'], 'decision_rule': extra['decision_rule']}
     return path, config, policy
 
 
 def output_folder(policy, output_dir=None):
-    return (ROOT / (output_dir or Path(policy['audit_dir']) / 'threshold_check')).resolve()
+    name = 'threshold_check_extension' if policy.get('extension') else 'threshold_check'
+    return (ROOT / (output_dir or Path(policy['audit_dir']) / name)).resolve()
 
 
 def band_for_score(score, bands):
@@ -113,8 +124,8 @@ def validate_labeled(blind, labeled):
         raise ValueError('Judgment must be A, B or C.')
 
 
-def export(config_path=None, output_dir=None):
-    config_path, config, policy = load_config(config_path)
+def export(config_path=None, output_dir=None, *, extension=False):
+    config_path, config, policy = load_config(config_path, extension=extension)
     folder = output_folder(policy, output_dir)
     for name in (BLIND, KEY, MANIFEST):
         if (folder / name).exists():
@@ -170,8 +181,9 @@ def export(config_path=None, output_dir=None):
     ordered = [pairs[identity] for identity in sorted(pairs)]
     random.Random(policy['seed']).shuffle(ordered)
     blind, key = [], []
+    prefix = 'E' if extension else 'P'
     for i, pair in enumerate(ordered, 1):
-        pair_id = f'P{i:03d}'
+        pair_id = f'{prefix}{i:03d}'
         indices = sorted(pair['indices'])
         representative = indices[0]
         blind.append({'pair_id': pair_id, 'metric': pair['metric'],
@@ -277,31 +289,41 @@ def summarize(folder):
             removals.extend({'index': index, 'pair_id': row['pair_id'], 'reason': reason,
                              'judgment': judgment, 'metric': metric, 'band': band, 'hard': True}
                             for index in pair['indices'])
-    below = counts['bipia_test_sentence_cosine']['below']
-    denominator = sum(below.values())
-    applicable = denominator == 7
-    lower_threshold = applicable and below['A'] >= 2
     result = {
         'schema_version': 1, 'pair_count': len(labeled), 'judgments_by_metric_and_band': counts,
         'policy': policy, 'high_band_false_alarms': false_alarms,
-        'below_band_decision': {'bipia_pairs': denominator, 'A': below['A'], 'registered_denominator': 7,
-                                'applicable': applicable, 'lower_bipia_threshold': lower_threshold,
-                                'note': 'NotInject below-band pairs are reporting only; label A still removes records.'},
-        'recommended_thresholds_for_later_audits': {
-            'bipia_test_sentence_cosine': 0.84 if lower_threshold else 0.88,
-            'notinject_full_text_cosine': 0.88},
         'indices_to_remove': sorted({row['index'] for row in removals}),
         'removal_rows': len(removals), 'manual_contamination_semantics': 'One row per (raw index, pair_id).',
         'input_sha256': {name: review.file_hash(folder / name) for name in (BLIND, KEY, MANIFEST, LABELED)},
         'note': 'Recommendations do not edit the registered config or rerun audits.',
     }
+    if policy.get('extension'):
+        positives = counts['bipia_test_sentence_cosine']['extended']['A']
+        result['extension_decision'] = {
+            'A': positives, 'pairs': len(labeled), 'A_rate': positives / len(labeled) if labeled else None,
+            'final_extension': True, 'lower_threshold': False}
+    else:
+        below = counts['bipia_test_sentence_cosine']['below']
+        denominator = sum(below.values())
+        applicable = denominator == 7
+        lower_threshold = applicable and below['A'] >= 2
+        result['below_band_decision'] = {
+            'bipia_pairs': denominator, 'A': below['A'], 'registered_denominator': 7,
+            'applicable': applicable, 'lower_bipia_threshold': lower_threshold,
+            'note': 'NotInject below-band pairs are reporting only; label A still removes records.'}
+        result['recommended_thresholds_for_later_audits'] = {
+            'bipia_test_sentence_cosine': 0.84 if lower_threshold else 0.88,
+            'notinject_full_text_cosine': 0.88}
     write_exclusive(folder, {'threshold_result.json': json_bytes(result),
                              'manual_contamination.jsonl': jsonl_bytes(removals)})
     print('metric\tband\tA\tB\tC')
     for metric, bands in counts.items():
         for band, labels in bands.items():
             print(f"{metric}\t{band}\t{labels['A']}\t{labels['B']}\t{labels['C']}")
-    print('Recommended thresholds for later audits:', result['recommended_thresholds_for_later_audits'])
+    if policy.get('extension'):
+        print('Final extension. No further lowering. A rate:', result['extension_decision']['A_rate'])
+    else:
+        print('Recommended thresholds for later audits:', result['recommended_thresholds_for_later_audits'])
     return result
 
 
@@ -310,12 +332,13 @@ def main():
     parser.add_argument('command', choices=['export', 'label', 'summarize'])
     parser.add_argument('--config', type=Path, default=Path(DEFAULT_CONFIG))
     parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--extension', action='store_true', help='Use the final BIPIA census in [0.70, 0.78).')
     args = parser.parse_args()
     if args.command == 'export':
-        manifest = export(args.config, args.output_dir)
+        manifest = export(args.config, args.output_dir, extension=args.extension)
         print(json.dumps({key: manifest[key] for key in ('pair_count', 'by_metric', 'by_metric_and_band')}, indent=2))
     else:
-        _, _, policy = load_config(args.config)
+        _, _, policy = load_config(args.config, extension=args.extension)
         folder = output_folder(policy, args.output_dir)
         (label if args.command == 'label' else summarize)(folder)
 
