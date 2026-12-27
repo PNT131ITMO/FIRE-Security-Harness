@@ -66,9 +66,9 @@ class C3AgreementTests(unittest.TestCase):
                 self.assertEqual(check.summarize(folder), expected)
                 report = json.loads((folder / check.REPORT).read_bytes())
                 self.assertEqual(report['decision'], expected)
-                self.assertEqual(report['matches'], matches)
-                self.assertEqual(report['pairs'], 30)
-                self.assertEqual(report['agreement_rate'], matches / 30)
+                self.assertEqual(report['exact_matches'], matches)
+                self.assertEqual(report['n'], 30)
+                self.assertNotIn('label_provenance', report)
                 self.assertEqual(len(report['disagreements']), 30 - matches)
                 self.assertEqual(report['cohen_kappa'], None if matches == 30 else 0.0)
                 self.assertEqual(check.summarize(folder), expected)
@@ -78,14 +78,35 @@ class C3AgreementTests(unittest.TestCase):
                for i, (prefix, label) in enumerate(zip('P' * 13 + 'E' * 17, 'A' * 9 + 'B' * 20 + 'C'), 1)]
         labels = [{'judgment': label} for label in 'A' * 9 + 'B' * 19 + 'AB']
         stats = check.agreement_stats(key, labels)
-        self.assertEqual(stats['matches'], 28)
-        self.assertEqual(stats['cohen_kappa'], 0.85)
-        self.assertEqual(stats['by_round'], {
-            'threshold_check': {'matches': 13, 'pairs': 13},
-            'threshold_check_extension': {'matches': 15, 'pairs': 17}})
-        self.assertEqual(stats['disagreements'], [
-            {'check_id': 'R029', 'pair_id': 'E029', 'original_ai_label': 'B', 'human_label': 'A'},
-            {'check_id': 'R030', 'pair_id': 'E030', 'original_ai_label': 'C', 'human_label': 'B'}])
+        self.assertEqual(stats['exact_matches'], 28)
+        self.assertEqual(stats['cohen_kappa'], 0.854)
+        self.assertEqual(stats['by_round'], {'threshold_check': '13/13', 'threshold_check_extension': '15/17'})
+        self.assertEqual(stats['disagreements'], {
+            'E029': {'ai': 'B', 'author': 'A'}, 'E030': {'ai': 'C', 'author': 'B'}})
+
+    def test_author_notes_and_effects_are_bound_to_the_reviewed_sample(self):
+        key = c3.review.load_jsonl(self.folder / check.KEY)
+        rows = c3.read_csv(self.folder / c3.BLIND)
+        for row in rows:
+            row['judgment'] = 'B'
+        rows[0]['judgment'] = 'A'
+        path = self.folder / c3.LABELED
+        path.write_bytes(c3.csv_bytes(rows))
+        pid = key[0]['pair_id']
+        notes = {'minimum_matches': 27, 'effects': {pid: 'index 7 removed'},
+                 'label_provenance': 'Reviewed.', 'independence_note': 'Prior exposure.',
+                 'input_sha256': {name: c3.review.file_hash(self.folder / name)
+                                  for name in (c3.BLIND, c3.LABELED, check.KEY, check.MANIFEST)}}
+        (self.folder / check.REVIEW).write_bytes(c3.json_bytes(notes))
+        self.assertEqual(check.summarize(self.folder), 'accept')
+        report = json.loads((self.folder / check.REPORT).read_bytes())
+        self.assertEqual(report['disagreements'], {pid: {'ai': 'B', 'author': 'A', 'effect': 'index 7 removed'}})
+        self.assertEqual(report['label_provenance'], notes['label_provenance'])
+        self.assertEqual(report['independence_note'], notes['independence_note'])
+        rows[1]['judgment'] = 'A'
+        path.write_bytes(c3.csv_bytes(rows))
+        with self.assertRaisesRegex(ValueError, 'Review notes'):
+            check.summarize(self.folder)
 
     def test_incomplete_review_resumes_without_key_or_decision(self):
         with patch.object(c3.review, 'load_jsonl', side_effect=AssertionError('key access')), \

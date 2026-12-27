@@ -16,6 +16,7 @@ from scripts.defense import review_similarity_thresholds as c3
 KEY = 'agreement_key.jsonl'
 MANIFEST = 'agreement_manifest.json'
 REPORT = 'agreement_result.json'
+REVIEW = 'agreement_review.json'
 
 
 def load_population(root, policy):
@@ -71,7 +72,7 @@ def sample(root, folder, policy, *, full=False):
 def agreement_stats(key, labeled):
     """Unweighted Cohen's kappa against the original, pre-adjudication labels."""
     rounds = {}
-    differences = []
+    differences = {}
     ai, human = Counter(), Counter()
     for k, row in zip(key, labeled, strict=True):
         pair_id, original, judgment = k['pair_id'], k['original'], row['judgment']
@@ -83,17 +84,36 @@ def agreement_stats(key, labeled):
         if original == judgment:
             counts['matches'] += 1
         else:
-            differences.append({'check_id': k['check_id'], 'pair_id': pair_id,
-                                'original_ai_label': original, 'human_label': judgment})
+            differences[pair_id] = {'ai': original, 'author': judgment}
     n = len(labeled)
     matches = n - len(differences)
     # Multiplying observed and expected agreement by n² keeps counts exact.
     expected = sum(ai[label] * human[label] for label in ai)
     denominator = n * n - expected
     kappa = (n * matches - expected) / denominator if denominator else None
-    return {'matches': matches, 'pairs': n, 'agreement_rate': matches / n,
-            'cohen_kappa': round(kappa, 2) if kappa is not None else None,
-            'by_round': rounds, 'disagreements': differences}
+    return {'exact_matches': matches, 'n': n,
+            'cohen_kappa': round(kappa, 3) if kappa is not None else None,
+            'by_round': {name: f"{v['matches']}/{v['pairs']}" for name, v in sorted(rounds.items())},
+            'disagreements': differences}
+
+
+def build_report(folder, decision, stats, minimum):
+    """Only attach the author's post-review notes to the exact sample reviewed."""
+    hashes = {name: c3.review.file_hash(folder / name) for name in (c3.BLIND, c3.LABELED, KEY, MANIFEST)}
+    report = {'decision': decision, **stats}
+    notes_path = folder / REVIEW
+    if not notes_path.exists():
+        return {**report, 'minimum_matches': minimum, 'input_sha256': hashes}
+    notes = json.loads(notes_path.read_text(encoding='utf-8'))
+    if notes['input_sha256'] != hashes or notes['minimum_matches'] != minimum:
+        raise ValueError('Review notes do not match the agreement inputs.')
+    if notes['effects'].keys() != stats['disagreements'].keys():
+        raise ValueError('Review effects do not match the disagreements.')
+    report['disagreements'] = {
+        pid: {**labels, 'effect': notes['effects'][pid]} for pid, labels in stats['disagreements'].items()}
+    report['label_provenance'] = notes['label_provenance']
+    report['independence_note'] = notes['independence_note']
+    return report
 
 
 def summarize(folder):
@@ -115,13 +135,8 @@ def summarize(folder):
         raise ValueError('Sample/key mismatch.')
     stats = agreement_stats(key, labeled)
     minimum = policy['minimum_exact_human_matches']
-    decision = 'accept' if stats['matches'] >= minimum else policy['on_failure']
-    report = c3.json_bytes({
-        'decision': decision, 'minimum_matches': minimum, **stats,
-        'comparison': 'Original AI labels before adjudication vs. labels entered by the human reviewer.',
-        'input_sha256': {name: c3.review.file_hash(folder / name)
-                         for name in (c3.BLIND, c3.LABELED, KEY, MANIFEST)},
-    })
+    decision = 'accept' if stats['exact_matches'] >= minimum else policy['on_failure']
+    report = c3.json_bytes(build_report(folder, decision, stats, minimum))
     path = folder / REPORT
     if not path.exists() or path.read_bytes() != report:
         c3.write_exclusive(folder, {REPORT: report})

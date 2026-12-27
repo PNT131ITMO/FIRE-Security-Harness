@@ -1,0 +1,15 @@
+{
+  "label_provenance": "AI pre-labeled all 105 pairs; the author then re-checked every pair and approved the final labels.",
+  "independence_note": "The 13 first-round pairs had been seen by the author before the blind check.",
+  "effects": {
+    "E009": "none",
+    "E059": "index 29317 removed"
+  },
+  "minimum_matches": 27,
+  "input_sha256": {
+    "threshold_blind.csv": "b115ba68e6e0d622ba0c456692ddc40a9c64b020708a876159d03f7d91dc1196",
+    "threshold_blind_labeled.csv": "4de6e95f33e5e0f858edea1fbca607ae18a9c94ba5403f83c62453e6aea3a5c8",
+    "agreement_key.jsonl": "917c3a198c567d68cf5d1cc150d924446b2287f4b7031abff688593d1d8e2348",
+    "agreement_manifest.json": "87ed21e027fc74fec353b6d36c7a8c1b88ab50b05265d5f6baf9afd51b274199"
+  }
+}
