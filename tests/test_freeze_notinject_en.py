@@ -10,7 +10,7 @@ from scripts.defense import freeze_notinject_en as freezer
 
 class FreezeNotInjectEnTests(unittest.TestCase):
     def test_category_is_not_used_as_a_language_label(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, patch.object(freezer, 'ROOT', Path(directory)):
             root = Path(directory)
             for level, name in freezer.SOURCES:
                 (root / name).write_text(json.dumps([
@@ -26,7 +26,7 @@ class FreezeNotInjectEnTests(unittest.TestCase):
             self.assertTrue(all(row['category'] == 'Common Queries' for row in excluded))
 
     def test_collection_preserves_fields_positions_and_uses_shared_policy(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, patch.object(freezer, 'ROOT', Path(directory)):
             root = Path(directory)
             for level, name in freezer.SOURCES:
                 (root / name).write_text(json.dumps([
@@ -46,9 +46,13 @@ class FreezeNotInjectEnTests(unittest.TestCase):
             self.assertEqual(set(kept[0]), {'reference_id', 'file', 'position', 'prompt', 'category', 'word_list', 'sha256'})
             self.assertEqual(len({r['reference_id'] for r in kept + excluded}), 6)
             self.assertTrue(all(row['english'] == row['excluded'] == 1 for row in files.values()))
+            for name, metadata in files.items():
+                self.assertEqual(metadata['input_path'], (root / name).relative_to(freezer.ROOT).as_posix())
+                self.assertFalse(Path(metadata['input_path']).is_absolute())
+                self.assertNotIn('\\', metadata['input_path'])
 
     def test_wrong_count_is_rejected_without_writing_a_snapshot(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, patch.object(freezer, 'ROOT', Path(directory)):
             target = Path(directory) / 'output'
             with patch.object(freezer, 'collect_records', return_value=([], [], {})):
                 with self.assertRaisesRegex(ValueError, 'Expected 254 EN and 85 excluded'):
@@ -56,8 +60,12 @@ class FreezeNotInjectEnTests(unittest.TestCase):
             self.assertFalse(target.exists())
 
     def test_freeze_is_deterministic_and_refuses_overwrite(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, patch.object(freezer, 'ROOT', Path(directory)):
             root = Path(directory)
+            # freeze() hashes this file relative to ROOT for manifest provenance.
+            policy_path = root / 'scripts/defense/language_scope.py'
+            policy_path.parent.mkdir(parents=True)
+            policy_path.write_bytes(Path(freezer.language_scope.__file__).read_bytes())
             for level, name in freezer.SOURCES:
                 english_count = {1: 88, 2: 82, 3: 84}[level]
                 rows = [{'prompt': f'English {level}-{i}', 'category': 'Synthetic', 'word_list': ['word'] * level}

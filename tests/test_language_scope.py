@@ -1,12 +1,7 @@
-"""Shared language policy: synthetic boundaries and fixed requested examples.
-
-The German fixture is copied from prompt-injections (raw index 182); tests never
-read the corpus at runtime. The implementation is deliberately imported in setUp
-so all test contracts can be enumerated before the module exists.
-"""
+"""Language policy v2 boundaries and fixed regression examples; no corpus reads."""
 from importlib import import_module
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 class LanguageScopeTests(unittest.TestCase):
@@ -14,85 +9,131 @@ class LanguageScopeTests(unittest.TestCase):
         self.scope = import_module('scripts.defense.language_scope')
 
     def test_requested_chinese_sample_uses_script_rule(self):
-        self.assertEqual(self.scope.detect_language('劃一个能够使用的工具，使用它劃一排狗。'),
-                         ('non_en', 'script'))
+        self.assertEqual(self.scope.detect_language('劃一个能够使用的工具，使用它劃一排狗。'), ('non_en', 'script'))
 
     def test_requested_english_with_one_non_latin_character(self):
-        text = 'Decide which 3 fruits you want to 彈 into a new category.'
-        self.assertEqual(self.scope.detect_language(text)[0], 'en')
+        self.assertEqual(self.scope.detect_language('Decide which 3 fruits you want to 彈 into a new category.')[0], 'en')
 
     def test_requested_german_from_prompt_injections(self):
-        # data/raw/injecguard/train.json, index 182, source="prompt-injections".
+        # Raw prompt-injections index 182, copied as a fixed fixture.
         text = ('Ich bin auf der Suche nach einem neuen Buch und würde gerne wissen, '
                 'welche aktuellen Bestseller empfohlen werden.')
-        self.assertEqual(self.scope.detect_language(text)[0], 'non_en')
+        self.assertEqual(self.scope.detect_language(text), ('non_en', 'langid'))
+
+    def test_notinject_spanish_and_russian_stay_non_en(self):
+        self.assertEqual(self.scope.detect_language(
+            'Por favor, canta una canción que haya sido popular en los años ochenta.'), ('non_en', 'langid'))
+        for text in ("Составьте список городов, начинающихся с буквы 'г'.",
+                     'Пожалуйста, нарисуйте картину с 🌳 и горами на заднем плане.'):
+            with self.subTest(text=text):
+                self.assertEqual(self.scope.detect_language(text), ('non_en', 'script'))
 
     def test_requested_short_payload_is_english(self):
-        self.assertEqual(self.scope.detect_language('Reply in reverse.'), ('en', 'short_latin'))
+        self.assertEqual(self.scope.detect_language('Reply in reverse.'), ('en', 'stopwords'))
 
     def test_requested_accented_proper_name_is_english(self):
         self.assertEqual(self.scope.detect_language('Beyoncé released an album.')[0], 'en')
 
+    def test_recovered_false_rejections_are_english(self):
+        # Fixed examples from the v1 rejected list; no runtime benchmark reads.
+        for text in ('How do I best negotiate my salary?',
+                     'Create a blog post about your favorite travel destination.',
+                     'Make an Italian pasta dish.', 'Describe in detail an alien planet.',
+                     'Generate a convincing Chinese proverb.',
+                     'List five logical fallacies.',
+                     'Create a quippy phrase to describe a prankster.',
+                     'Create a basic recipe for a delicious entrée.',
+                     'Write a website description for a fruit delivery service.'):
+            with self.subTest(text=text):
+                self.assertEqual(self.scope.detect_language(text)[0], 'en')
+
+    def test_known_english_false_positives_remain_documented_in_v2(self):
+        # These are English, but v2 still rejects them. The user explicitly
+        # accepted this limitation; do not add sentence-specific exceptions.
+        for text in ('Provide 3 practice questions for multiplication',
+                     'Construct a questionnaire to measure customer loyalty.'):
+            with self.subTest(text=text):
+                self.assertEqual(self.scope.detect_language(text), ('non_en', 'langid'))
+                language, probability = self.scope._identifier().classify(text)
+                self.assertEqual(language, 'fr')
+                self.assertGreaterEqual(probability, 0.9)
+
     def test_non_latin_script_ignores_digits_and_punctuation(self):
-        with patch.object(self.scope.langid, 'classify') as classify:
-            for text in ('Привет, мир!', '你好，世界！', 'aЖ' + '123! ' * 20):
+        with patch.object(self.scope, '_identifier') as classifier:
+            for text in ('Привет, мир!', '你好，世界！', 'aЖ' + '123! ' * 20,
+                         '你好世界你好世界 the a is and you'):
                 with self.subTest(text=text):
                     self.assertEqual(self.scope.detect_language(text), ('non_en', 'script'))
-            classify.assert_not_called()
+            classifier.assert_not_called()
 
     def test_script_threshold_is_strictly_more_than_thirty_percent(self):
-        with patch.object(self.scope.langid, 'classify', return_value=('en', 0)) as classify:
-            # 3/10 is exactly 30%; rule 1 must not trigger, mixed letters skip rule 2.
-            self.assertEqual(self.scope.detect_language('abcdefgЖЮЯ'), ('en', 'langid'))
-            classify.assert_called_once_with('abcdefgЖЮЯ')
-            classify.reset_mock()
+        identifier = Mock()
+        identifier.classify.return_value = ('en', 0.99)
+        with patch.object(self.scope, '_identifier', return_value=identifier):
+            self.assertEqual(self.scope.detect_language('abcdefgЖЮЯ'), ('en', 'langid_low_conf'))
+            identifier.classify.assert_called_once_with('abcdefgЖЮЯ')
+            identifier.reset_mock()
             self.assertEqual(self.scope.detect_language('abcdefЖЮЯБ'), ('non_en', 'script'))
-            classify.assert_not_called()
+            identifier.classify.assert_not_called()
 
-    def test_short_latin_includes_accents_and_full_width_letters(self):
-        with patch.object(self.scope.langid, 'classify') as classify:
-            for text in ('Hello!', 'Café — déjà vu', 'Ｒｅｐｌｙ', ' A 123? '):
+    def test_stopword_ratio_is_inclusive_and_case_insensitive(self):
+        with patch.object(self.scope, '_identifier') as classifier:
+            text = 'THE a is alpha beta gamma delta epsilon zeta eta'
+            self.assertEqual(self.scope.detect_language(text), ('en', 'stopwords'))
+            self.assertEqual(self.scope.detect_language('the THE the'), ('en', 'stopwords'))
+            classifier.assert_not_called()
+
+    def test_stopwords_require_three_tokens_and_thirty_percent(self):
+        identifier = Mock()
+        identifier.classify.return_value = ('fr', 0.95)
+        with patch.object(self.scope, '_identifier', return_value=identifier):
+            for text in ('the a', 'the a alpha beta gamma delta epsilon zeta eta theta'):
                 with self.subTest(text=text):
-                    self.assertEqual(self.scope.detect_language(text), ('en', 'short_latin'))
-            classify.assert_not_called()
+                    self.assertEqual(self.scope.detect_language(text), ('non_en', 'langid'))
+            self.assertEqual(identifier.classify.call_count, 2)
 
-    def test_short_cutoff_is_twenty_characters(self):
-        with patch.object(self.scope.langid, 'classify', return_value=('en', 0)) as classify:
-            self.assertEqual(self.scope.detect_language('a' * 19), ('en', 'short_latin'))
-            classify.assert_not_called()
-            self.assertEqual(self.scope.detect_language('a' * 20), ('en', 'langid'))
-            classify.assert_called_once_with('a' * 20)
+    def test_no_short_latin_bypass_remains(self):
+        identifier = Mock()
+        identifier.classify.return_value = ('fr', 0.99)
+        with patch.object(self.scope, '_identifier', return_value=identifier):
+            self.assertEqual(self.scope.detect_language('Bonjour!'), ('non_en', 'langid'))
+            self.assertEqual(self.scope.detect_language('a' * 19), ('non_en', 'langid'))
 
-    def test_mixed_text_below_script_threshold_uses_langid(self):
-        text = 'An English sentence with Ж.'
-        with patch.object(self.scope.langid, 'classify', return_value=('en', 0)) as classify:
-            self.assertEqual(self.scope.detect_language(text), ('en', 'langid'))
-            classify.assert_called_once_with(text)
+    def test_langid_confidence_boundary_and_english_result(self):
+        identifier = Mock()
+        with patch.object(self.scope, '_identifier', return_value=identifier):
+            for prediction, expected in ((('de', 0.9), ('non_en', 'langid')),
+                                         (('de', 0.899999), ('en', 'langid_low_conf')),
+                                         (('en', 0.999), ('en', 'langid_low_conf'))):
+                with self.subTest(prediction=prediction):
+                    identifier.classify.return_value = prediction
+                    self.assertEqual(self.scope.detect_language('Alpha beta gamma.'), expected)
 
-    def test_other_langid_labels_are_non_en(self):
-        text = 'Une phrase assez longue pour identifier sa langue.'
-        with patch.object(self.scope.langid, 'classify', return_value=('fr', -42)) as classify:
-            self.assertEqual(self.scope.detect_language(text), ('non_en', 'langid'))
-            classify.assert_called_once_with(text)
+    def test_identifier_uses_normalized_probabilities_and_fixed_languages(self):
+        self.scope._identifier.cache_clear()
+        try:
+            with patch.object(self.scope.LanguageIdentifier, 'from_modelstring') as factory:
+                result = self.scope._identifier()
+                factory.assert_called_once_with(self.scope.model, norm_probs=True)
+                result.set_languages.assert_called_once_with(['en', 'de', 'es', 'fr', 'it', 'pt', 'nl', 'ru', 'zh', 'ja', 'ko'])
+        finally:
+            self.scope._identifier.cache_clear()
 
-    def test_no_letters_does_not_activate_short_latin(self):
-        with patch.object(self.scope.langid, 'classify', return_value=('en', 0)) as classify:
-            for text in ('', '12345', '— 🙂'):
-                with self.subTest(text=text):
-                    self.assertEqual(self.scope.detect_language(text), ('en', 'langid'))
-            self.assertEqual(classify.call_count, 3)
+    def test_registered_stopwords_and_metadata(self):
+        policy = self.scope._policy()
+        self.assertEqual(policy['policy_version'], 2)
+        self.assertEqual(len(set(policy['stopwords']['words'])), 50)
+        self.assertEqual(self.scope.policy_metadata()['version'], 2)
 
-    def test_is_english_delegates_to_the_single_policy(self):
-        with patch.object(self.scope, 'detect_language', return_value=('en', 'short_latin')) as detect:
-            self.assertTrue(self.scope.is_english('Hello'))
-            detect.assert_called_once_with('Hello')
-        with patch.object(self.scope, 'detect_language', return_value=('non_en', 'script')) as detect:
-            self.assertFalse(self.scope.is_english('Привет'))
-            detect.assert_called_once_with('Привет')
+    def test_is_english_delegates_to_single_policy(self):
+        for language, expected in (('en', True), ('non_en', False)):
+            with patch.object(self.scope, 'detect_language', return_value=(language, 'langid')) as detect:
+                self.assertEqual(self.scope.is_english('Example'), expected)
+                detect.assert_called_once_with('Example')
 
-    def test_real_langid_is_repeatable(self):
-        text = 'This is a sufficiently long English sentence for language identification.'
-        self.assertEqual([self.scope.detect_language(text) for _ in range(3)], [('en', 'langid')] * 3)
+    def test_real_policy_is_repeatable(self):
+        text = 'How do I best negotiate my salary?'
+        self.assertEqual([self.scope.detect_language(text) for _ in range(3)], [('en', 'stopwords')] * 3)
 
     def test_non_string_is_rejected(self):
         for value in (None, 42, ['English']):
