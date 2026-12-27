@@ -110,6 +110,31 @@ threshold_review:
     full_text_cosine: 0.70
     char_ngram_jaccard: 0.50
 
+c2_sampling:
+  # Registered before sampling; C2 manually reviews language-filter decisions.
+  seed: 42
+  rejected:
+    sample_size: 30
+    deduplicate_by: normalized_text_sha256
+    # Deduplicate first, then sample uniformly without a source quota or cap.
+    sampling: simple_random_without_replacement
+    max_per_source: null
+  kept:
+    sample_size: 30
+    sampling: random_without_replacement_with_source_cap
+    max_per_source: 5
+  # Fail explicitly if a full sample cannot be drawn under the registered rules.
+  on_insufficient_pool: error
+  acceptance:
+    false_keeps:
+      max_errors: 1
+      reviewed_group: kept
+      denominator: 30
+    false_exclusions:
+      max_errors: 2
+      reviewed_group: rejected
+      denominator: 30
+
 manual_review_samples:
   per_source: 50
   seed: 42
