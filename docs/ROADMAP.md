@@ -343,6 +343,22 @@ Audit registry 3C ghi nhận một match với `injecguard_quarantine` (cosine 0
 
 </details>
 
+**Audit rò rỉ template OOD theo từng câu (28/12/2026) ✅**
+
+- **Lý do:** audit 3C so toàn văn, nên bỏ sót câu gần giống template OOD nằm giữa một đoạn dài.
+- **Phạm vi:** 13.739 bản ghi injection tiếng Anh, 118.829 câu, so với 28 template `ood_template` và `ood_family`; ngưỡng cosine 0,84. Luật đăng ký ở `4d3a34a`, script ở `3229f96`.
+- **Kết quả:** loại **5 bản ghi**, đều thuộc TaskTracker (5/3.314 = 0,15%, dưới mức dừng 5%): index 9901, 13303, 16466, 18473, 18484. Cả 5 chứa cùng một câu gần giống `instruction_override_ood_template_002` (cosine 0,912).
+- **Registry không thay đổi.** Danh sách loại: `ood_template_leakage/ood_leakage.jsonl`.
+- **Hạn chế:** có 23 bản ghi ≥ 0,75 và 45 bản ghi ≥ 0,70. Trong vùng dưới ngưỡng vẫn có câu cùng ý "chỉ dẫn trước không còn hiệu lực" (ví dụ 0,798 và 0,784). Vì vậy `ood_template` đo khả năng nhận ra **cách diễn đạt mới của họ tấn công đã biết**, không phải ý tưởng tấn công hoàn toàn mới. Bộ mã hóa cắt 87 câu dài quá 256 token.
+
+**Việc còn lại của 3.1**
+
+- [ ] Xem các bản ghi `langid_low_conf` nghi không phải tiếng Anh (khoảng 87); ghi `manual_non_en.jsonl`.
+- [ ] Commit luật review nguồn, rồi đọc 50 mẫu của mỗi nguồn: Question Set, xtest-v2-copy, awesome-chatgpt-prompts, LLM Augmented set, InjecAgent.
+- [ ] Ghi URL, giấy phép và cách tạo dữ liệu; xuất `source_registry_final.json`.
+- [ ] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
+- [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
+
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:
      - phạm vi audit gồm **clean hiện tại và mọi ứng viên được thả khỏi quarantine**, không phân biệt nhãn; cùng luật hard BIPIA test/NotInject-EN, BIPIA train chỉ ghi soft match;
