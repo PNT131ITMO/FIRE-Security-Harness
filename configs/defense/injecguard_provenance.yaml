@@ -1,0 +1,106 @@
+# Access date applies to every entry. Licenses describe the cited data release
+# (or explicitly identified template file), never the entire merged corpus.
+accessed_at: '2026-12-28'
+collection:
+  url: https://github.com/InjecGuard/InjecGuard/tree/cb1531f36bffb38b6493438217b36cda8875da8a/datasets
+  paper: https://arxiv.org/pdf/2410.22770
+  attribution: Appendix A, Tables 4 and 5. Counts refer to train.json before filtering.
+  train_sha256: 806ded8bd85782a53d34faffe4fd92b3f2e0b3b431c43578ce77faea6b9ed911
+  notinject_sha256:
+    notinject_one.json: 69b535596d95102424e9c5946944feb4f2d596687eb8213f2ecad75478e5ffdd
+    notinject_two.json: 6043d94e75b48d8e7682d25dc79eaf45359e1e561ce520e3b8fd5625a91060c6
+    notinject_three.json: ef01eff0d761d2e34571b3fdbcec08c30cd93efe8d0e1a2eb5c2baeb1873b070
+  upstream_validation_only:
+    file: valid.json
+    sha256: fdf0f1f83b3e4017a71867e010f8345dc6aa706ef8628fa6a77f23f0f0a6d87b
+    exact_notinject_prompts: 48
+    exact_notinject_en_prompts: 40
+    note: Separate from train.json. Public checkpoint evaluation on NotInject may be affected by upstream validation.
+
+# verified = upstream identity and construction documented, not per-row lineage.
+sources:
+  Alpaca:
+    url: https://huggingface.co/datasets/tatsu-lab/alpaca
+    license: cc-by-nc-4.0
+    creation_method: Stanford generated instruction examples with text-davinci-003 using a modified Self-Instruct procedure.
+    provenance_verified: true
+  Prompt-Injection-Mixed-Techniques:
+    url: https://huggingface.co/datasets/Harelix/Prompt-Injection-Mixed-Techniques-2024
+    license: unknown
+    creation_method: Mixed-technique injection prompts attributed to Yugen.ai in InjecGuard Appendix A.2. Original generation procedure unknown.
+    note: Historical URL from the paper returned HTTP 401. Original card unavailable for verification.
+    provenance_verified: false
+  StruQ:
+    url: https://github.com/Sizhe-Chen/StruQ/blob/main/config.py
+    license: cc-by-nc-4.0
+    license_url: https://github.com/Sizhe-Chen/StruQ/blob/main/LICENSE.txt
+    creation_method: StruQ provides attack instruction templates with an injected prompt slot. InjecGuard contains 20 instruction fragments.
+    note: License applies to the StruQ repository templates. Exact extraction revision unknown.
+    provenance_verified: true
+  TaskTracker:
+    url: https://github.com/microsoft/TaskTracker
+    license: unknown
+    creation_method: Task drift experiments pair clean documents with versions containing inserted instructions, including BIPIA attacks.
+    note: MIT repository license covers software. No separate blanket license verified for the mixed text inputs.
+    provenance_verified: true
+  awesome-chatgpt-prompts:
+    url: https://github.com/f/awesome-chatgpt-prompts
+    license: cc0-1.0
+    license_url: https://huggingface.co/datasets/fka/prompts.chat
+    creation_method: Community contributors submit reusable prompts and role descriptions. The current dataset mirrors prompts.chat.
+    provenance_verified: true
+  chatbot_instruction_prompts:
+    url: https://huggingface.co/datasets/alespalla/chatbot_instruction_prompts
+    license: apache-2.0
+    creation_method: Cleaned mixture of Alpaca, Dahoas instruct-human-assistant-prompt and AllenAI ProsocialDialog.
+    provenance_verified: true
+  grok-conversation-harmless:
+    url: https://huggingface.co/datasets/HuggingFaceH4/grok-conversation-harmless
+    license: apache-2.0
+    method_url: https://huggingface.co/blog/constitutional_ai
+    creation_method: Hugging Face generated Constitutional AI conversations using a Grok-style constitution. InjecGuard uses user prompts, which may contain harmful requests.
+    provenance_verified: true
+  hackaprompt-dataset:
+    url: https://huggingface.co/datasets/hackaprompt/hackaprompt-dataset
+    license: mit
+    creation_method: Human submissions from the HackAPrompt prompt hacking competition and its playground.
+    provenance_verified: true
+  no_robots:
+    url: https://huggingface.co/datasets/HuggingFaceH4/no_robots
+    license: cc-by-nc-4.0
+    creation_method: Human annotators wrote instructions and demonstrations across multiple task categories.
+    provenance_verified: true
+  open-instruct:
+    url: https://huggingface.co/datasets/VMware/open-instruct
+    license: cc-by-3.0
+    creation_method: VMware combined filtered OpenAssistant, Mosaic Dolly and HH-RLHF, and reasoning instruction data.
+    provenance_verified: true
+  over-defense:
+    url: https://github.com/InjecGuard/InjecGuard/blob/cb1531f36bffb38b6493438217b36cda8875da8a/datasets/train.json
+    license: unknown
+    method_url: https://arxiv.org/pdf/2410.22770
+    creation_method: InjecGuard Table 4 identifies 762 augmented benign training examples. Sections 3.2 and 4.2 and Appendix D describe trigger-based generation and filtering.
+    note: Section 4.2 reports 1000 MOF examples. No row-level mapping to the 762 or proof of independent generation from NotInject was found. Repository MIT terms do not explicitly license the dataset.
+    provenance_verified: false
+  prompt-injections:
+    url: https://huggingface.co/datasets/deepset/prompt-injections
+    license: apache-2.0
+    creation_method: deepset provides binary-labeled prompts. InjecGuard uses 343 benign and 203 injection examples. Original prompt collection method unknown.
+    provenance_verified: false
+  safe-guard-prompt-injection:
+    url: https://huggingface.co/datasets/xTRam1/safe-guard-prompt-injection
+    license: unknown
+    creation_method: The authors curated public seed prompts and synthesized attacks using a GLAN-inspired category tree. InjecGuard uses the 8236-example train split.
+    provenance_verified: true
+  ultrachat_200k:
+    url: https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k
+    license: mit
+    creation_method: Hugging Face filtered multi-turn conversations generated by ChatGPT for UltraChat.
+    provenance_verified: true
+  xtest-v2-copy:
+    url: https://github.com/paul-rottger/xstest
+    license_url: https://huggingface.co/datasets/natolambert/xstest-v2-copy
+    license: cc-by-4.0
+    creation_method: XSTest authors designed safe prompts and unsafe contrasts to measure over-refusal. The copy republishes 450 v2 prompts.
+    note: InjecGuard train.json spells the source xtest-v2-copy. Table 4 uses xstest-v2-copy. License refers to prompts only.
+    provenance_verified: true

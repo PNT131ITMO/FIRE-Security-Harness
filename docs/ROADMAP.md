@@ -373,9 +373,16 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - Giữ 35 bản ghi qua bước này. Tệp `non_en_check/manual_non_en.jsonl` liệt kê 8 index cần loại khỏi tập huấn luyện gồm `195`, `203`, `240`, `446`, `453`, `23732`, `24477` và `24947`.
 - Tiêu chí chọn mẫu dựa trên độ phủ từ vựng được đặt sau khi xem dữ liệu v3, nên có thể còn sót văn bản ngoài tiếng Anh.
 
+**Nguồn gốc dữ liệu (28/12/2026)**
+
+- [x] Chạy `python scripts/defense/build_source_registry.py` để gộp registry nháp, quyết định trong YAML và [hồ sơ 15 nguồn](../configs/defense/injecguard_provenance.yaml). Tệp `data/processed/defense/audit/injecguard/source_registry_final.json` gồm 15 nguồn `candidate_keep` và 7 nguồn `remove`. Số lượng trong registry tính trước khi lọc từng bản ghi.
+- Giấy phép dữ liệu còn `unknown` với Prompt-Injection-Mixed-Techniques, TaskTracker, over-defense và safe-guard-prompt-injection. Cờ `provenance_verified` xác nhận danh tính và phương pháp tạo ở cấp nguồn. Ba nguồn giữ cờ `false` gồm Prompt-Injection-Mixed-Techniques (trang gốc không truy cập được), prompt-injections (thiếu cách thu thập) và over-defense (thiếu thông tin truy nguyên).
+- SHA-256 của train và ba file NotInject khớp [snapshot InjecGuard](https://github.com/InjecGuard/InjecGuard/tree/cb1531f36bffb38b6493438217b36cda8875da8a/datasets). Đối chiếu 762 mẫu over-defense với 339 câu NotInject cho 0 trùng sau chuẩn hóa, Jaccard 5-gram cao nhất 0,25 (ngưỡng 0,72). C1 v3 đối chiếu 701 mẫu EN với 254 câu NotInject-EN cho cosine cao nhất 0,7024 (ngưỡng 0,88).
+- [Bài báo InjecGuard](https://arxiv.org/pdf/2410.22770) ghi 762 mẫu bổ sung ở bảng 4 và mô tả 1.000 mẫu MOF ở §4.2. Chưa xác minh được quan hệ giữa hai nhóm hay việc tạo độc lập với NotInject. Giữ quyết định `candidate_keep` có điều kiện theo YAML.
+- Khi đánh giá trọng số InjecGuard công khai ở giai đoạn 10, ghi rõ `valid.json` của tác giả chứa 48 câu trùng nguyên văn NotInject, gồm 40 câu NotInject-EN. Pipeline 3.1 chỉ nhập `train.json` từ bộ huấn luyện này.
+
 **Việc còn lại của 3.1**
 
-- [ ] Ghi URL, giấy phép và cách tạo dữ liệu; xuất `source_registry_final.json`.
 - [ ] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
 - [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
 

@@ -532,9 +532,9 @@ source_overrides:
     decision: candidate_keep
     hard_benign_source: true
     reason: >
-      InjecGuard over-defense benign set built with the same method as
-      NotInject; released only for English records that are not near-duplicates
-      of the frozen NotInject-EN reference set.
+      InjecGuard augmented benign training set (Table 4). Independent generation
+      from NotInject is unverified. Keep only English records passing the
+      NotInject-EN overlap checks and all other sample-level filters.
 
   # Removed: outside the indirect prompt-injection threat model.
   jailbreak-classification:
