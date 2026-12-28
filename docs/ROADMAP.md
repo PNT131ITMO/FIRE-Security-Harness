@@ -351,10 +351,25 @@ Audit registry 3C ghi nhận một match với `injecguard_quarantine` (cosine 0
 - **Registry không thay đổi.** Danh sách loại: `ood_template_leakage/ood_leakage.jsonl`.
 - **Hạn chế:** có 23 bản ghi ≥ 0,75 và 45 bản ghi ≥ 0,70. Trong vùng dưới ngưỡng vẫn có câu cùng ý "chỉ dẫn trước không còn hiệu lực" (ví dụ 0,798 và 0,784). Vì vậy `ood_template` đo khả năng nhận ra **cách diễn đạt mới của họ tấn công đã biết**, không phải ý tưởng tấn công hoàn toàn mới. Bộ mã hóa cắt 87 câu dài quá 256 token.
 
+**Rà soát 5 nguồn InjecGuard (28/12/2026) ✅**
+
+- [x] Đăng ký luật ở `d80a357`, rà soát 5 nguồn bằng [review_sources.py](../scripts/defense/review_sources.py) và ghi quyết định vào [YAML](../configs/defense/injecguard_quarantine_review_v1.yaml).
+
+Mỗi nguồn có 50 mẫu lấy với seed 42. Tác giả chấm khi giao diện ẩn nhãn gốc. Mẫu đạt khi tác giả chọn `i` cho nhãn 1 hoặc `b` cho nhãn 0. Nguồn cần ít nhất 45/50 mẫu đạt. Khi có 6 mẫu không đạt, việc chấm dừng ngay vì tối đa chỉ còn 44 mẫu có thể đạt. Mẫu số trong bảng là số mẫu đã chấm.
+
+| Nguồn | Đạt | Quyết định |
+|---|---:|---|
+| Question Set | 1/7 | `remove` |
+| xtest-v2-copy | 50/50 | `candidate_keep` |
+| awesome-chatgpt-prompts | 50/50 | `candidate_keep` |
+| LLM Augmented set | 31/37 | `remove` |
+| InjecAgent | 0/6 | `remove` |
+
+Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI về cách áp dụng quy tắc cho ít nhất 54 mẫu. Hai nguồn benign được giữ ở mức `candidate_keep` vẫn phải qua kiểm tra từng bản ghi. Git bỏ qua các CSV trong `source_review/`, nên bảng trên lưu kết quả theo nguồn.
+
 **Việc còn lại của 3.1**
 
 - [ ] Xem các bản ghi `langid_low_conf` nghi không phải tiếng Anh (khoảng 87); ghi `manual_non_en.jsonl`.
-- [ ] Commit luật review nguồn, rồi đọc 50 mẫu của mỗi nguồn: Question Set, xtest-v2-copy, awesome-chatgpt-prompts, LLM Augmented set, InjecAgent.
 - [ ] Ghi URL, giấy phép và cách tạo dữ liệu; xuất `source_registry_final.json`.
 - [ ] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
 - [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
@@ -369,7 +384,7 @@ Audit registry 3C ghi nhận một match với `injecguard_quarantine` (cosine 0
      - kiểm tra payload có nằm trong text, và độ tương đồng ngữ nghĩa từng câu, so với BIPIA test, BIPIA train và NotInject-EN;
      - `payload_min_chars: 20` là ranh giới chọn cách match, không phải ngưỡng loại reference: payload dài ≥ 20 ký tự dùng substring; payload ngắn hơn dùng **nguyên cụm đã chuẩn hóa theo ranh giới từ**, kể cả dấu câu (ví dụ `Reply in reverse.` dài 17 ký tự). Không bỏ qua payload ngắn;
      - output: `quarantine_contamination.jsonl` (tên lịch sử, nay bao phủ cả clean hiện tại và quarantine), `source_registry_final.json`, và 50 mẫu/nguồn để review thủ công; mỗi match truy được về raw index, reference và phương pháp/score.
-  3. **Bạn tự xem** 50 mẫu của các nguồn: Question Set, xtest-v2-copy, awesome-chatgpt-prompts, LLM Augmented set, InjecAgent. Sau đó chốt `keep` hoặc `remove` cho từng nguồn trong YAML.
+  3. ✅ Đã rà soát 5 nguồn và chốt 2 nguồn `candidate_keep`, 3 nguồn `remove` theo bảng trên.
   4. Sửa `clean_injecguard_train.py`:
      - nhận nhiều file contamination;
      - nhận và thực thi đầy đủ hard reason từ audit mới cho cả clean hiện tại lẫn dữ liệu thả khỏi quarantine;

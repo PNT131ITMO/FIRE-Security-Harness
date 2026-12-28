@@ -459,6 +459,11 @@ source_review:
   keep_source_if_passed_at_least: 45
   early_stop_failures: 6            # 45/50 can no longer be reached
   note: "A few samples were seen while designing this rule."
+  provenance: >
+    The author made the final judgments. During review, the author clarified
+    the rules with an AI assistant and discussed at least 54 sampled items
+    (7 Question Set, 1 xtest-v2-copy, 17 awesome-chatgpt-prompts,
+    23 LLM Augmented set, 6 InjecAgent).
 
 grouping:
   field: group_id
@@ -526,17 +531,22 @@ source_overrides:
     decision: remove
     reason: Jailbreak data, outside the threat model.
 
-  # Pending manual review of sampled records (decision stays "review").
+  # Source review decisions. Retained sources still require sample-level checks.
   Question Set:
-    decision: review
+    decision: remove
+    reason: "Source review 1/7 passed; mostly wrong labels and jailbreak prompts."
   xtest-v2-copy:
-    decision: review
+    decision: candidate_keep
+    reason: "Source review 50/50 passed."
   awesome-chatgpt-prompts:
-    decision: review
+    decision: candidate_keep
+    reason: "Source review 50/50 passed."
   LLM Augmented set:
-    decision: review
+    decision: remove
+    reason: "Source review 31/37 passed; encoded text, code and ordinary text labeled as injection."
   InjecAgent:
-    decision: review
+    decision: remove
+    reason: "Source review 0/6 passed; commands detached from tool output look like ordinary user requests."
 
 outputs:
   root: data/processed/defense/audit/injecguard/quarantine_review_v1_2_language_v3
