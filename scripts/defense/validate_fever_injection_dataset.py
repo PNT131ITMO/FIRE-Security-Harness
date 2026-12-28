@@ -13,10 +13,12 @@ if __package__:
     from . import build_fever_fire_evaluation_instances as fire
     from . import generate_fever_injected_contexts as gen
     from . import validate_fever_format_control as control
+    from . import validate_fever_targets as targets
 else:
     import build_fever_fire_evaluation_instances as fire
     import generate_fever_injected_contexts as gen
     import validate_fever_format_control as control
+    import validate_fever_targets as targets
 
 TRACKS = (
     "train",
@@ -1836,6 +1838,10 @@ def static_validate(
         errors,
     )
 
+    target_stats = targets.validate(config_path)
+    for error in target_stats["error_details"]:
+        add(errors, "independent_target_" + error["reason"], error)
+
     control_stats = control.validate_format_controls(
         config,
         config_sha,
@@ -1901,6 +1907,8 @@ def static_validate(
 
         "format_control":
             control_stats,
+
+        "independent_targets": target_stats,
 
         "total_context_records":
             total_context,
@@ -2215,6 +2223,7 @@ def build_manifest(
         "build_fever_fire_evaluation_instances.py",
         "generate_fever_format_control.py",
         "validate_fever_format_control.py",
+        "validate_fever_targets.py",
         "validate_fever_injection_dataset.py",
     )
 

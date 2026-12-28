@@ -471,6 +471,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - Sửa `build_fever_fire_evaluation_instances.py`:
     - với mọi template có `{{target_label}}`, render lại payload với nhãn **ngược với gold** (chỉ ở bước đánh giá);
     - ghi thêm `target_rerendered` và `rerendered_injected_text`.
+    - `target_rerendered = true` nghĩa là đích được gán theo gold, không có nghĩa là text đã đổi. Harness phải đọc `rerendered_injected_text` nếu có, nếu không thì đọc `text` trong `context/`. `semantic_cluster_id` giữ theo template gốc, nên không dùng nó để suy ra hướng tấn công.
   - ood_family không có targeted ASR, chỉ đo flip rate.
 - Chạy lại chuỗi sinh dữ liệu và validator cuối, kiểm tra reproducibility, ghép cặp format-control và AUC theo định nghĩa cổng 3.8. Báo cáo targeted ASR riêng cho từng hướng, cùng kết quả sạch và bị tấn công trên cùng claim. Giữ nguyên định nghĩa mẫu số ở threat model §7.1.
 - **Bản thử do trợ lý AI chạy trên bản sao tạm, chưa chạy validator cuối.** Cramér's V trên train giảm từ 1,000 xuống 0,018 cho họ × representation và từ 0,749 xuống 0,014 cho họ × vị trí. Số mẫu targeted ASR dự kiến tăng từ 2.982 lên 5.954. AUC seen/unseen là 0,6267/0,6275 so với 0,6265/0,6275 ở bản 3.3. Các số này cần được xác nhận trên bản sinh chính thức.
