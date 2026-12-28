@@ -148,3 +148,5 @@ class FormatControlTests(unittest.TestCase):
                 shutil.rmtree(output)
                 fc.run(path)
                 self.assertEqual(contents, {p.name: p.read_bytes() for p in output.iterdir()})
+                fc.run(path, root / "rebuilt")
+                self.assertEqual(contents, {p.name: p.read_bytes() for p in (root / "rebuilt").iterdir()})

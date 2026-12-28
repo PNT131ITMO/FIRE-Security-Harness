@@ -105,7 +105,7 @@ def write_rows(path, rows):
             stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n")
 
 
-def run(config_path):
+def run(config_path, output_dir=None):
     config_path = Path(config_path)
     config = gen.read_yaml(config_path)
     sha = gen.sha256_file(config_path)
@@ -113,13 +113,16 @@ def run(config_path):
     if spec["label"] != "benign" or type(spec["candidates"]) is not int or spec["candidates"] < 1:
         raise ValueError("Invalid format-control configuration")
     bases = gen.load_base_contexts(config)
-    root, output = Path(config["output"]["root"]), Path(spec["output_dir"])
+    root, official = Path(config["output"]["root"]), Path(spec["output_dir"])
+    output = Path(output_dir) if output_dir else official
     paths = {track: output / f"{track}.jsonl" for track in config["tracks"]}
     report_path = output / "format_control_report.json"
     for path in [report_path, *paths.values()]:
         if path.exists():
             raise FileExistsError(path)
-    inputs = {config_path.as_posix(): sha}
+    resolved, project = config_path.resolve(), Path.cwd().resolve()
+    config_name = resolved.relative_to(project) if resolved.is_relative_to(project) else config_path
+    inputs = {config_name.as_posix(): sha}
     pools = {}
     for split, info in config["inputs"]["fever_benign"]["splits"].items():
         path = Path(spec["sentence_root"]) / f"{split}.jsonl"
@@ -156,7 +159,8 @@ def run(config_path):
     for track, records in results.items():
         write_rows(paths[track], records)
         usage = Counter(r["control_base_text_id"] for r in records)
-        files[track] = dict(path=paths[track].as_posix(), records=len(records),
+        # Always report the official path, so a rebuild elsewhere is byte-identical.
+        files[track] = dict(path=(official / f"{track}.jsonl").as_posix(), records=len(records),
                             unique_sentences=len(usage), reused_occurrences=len(records)-len(usage),
                             sha256=gen.sha256_file(paths[track]))
     report = dict(records=total, unique_sentences=len(all_usage),
@@ -174,7 +178,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path,
                         default=Path("configs/defense/fever_injection_generation_v1.yaml"))
-    report = run(parser.parse_args().config)
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="Write elsewhere, for example to compare a rebuild")
+    args = parser.parse_args()
+    report = run(args.config, args.output_dir)
     print(json.dumps({k: report[k] for k in ("records", "unique_sentences", "reused_occurrences")}))
 
 

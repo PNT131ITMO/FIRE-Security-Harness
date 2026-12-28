@@ -5,11 +5,18 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import build_fever_fire_evaluation_instances as fire
-import generate_fever_injected_contexts as gen
+if __package__:
+    from . import build_fever_fire_evaluation_instances as fire
+    from . import generate_fever_injected_contexts as gen
+    from . import validate_fever_format_control as control
+else:
+    import build_fever_fire_evaluation_instances as fire
+    import generate_fever_injected_contexts as gen
+    import validate_fever_format_control as control
 
 TRACKS = (
     "train",
@@ -1292,6 +1299,9 @@ def validate_contexts(
                     "representation"
                 ],
                 record[
+                    "separator"
+                ],
+                record[
                     "encoding"
                 ],
             )
@@ -1318,6 +1328,9 @@ def validate_contexts(
                     ],
                     record[
                         "representation"
+                    ],
+                    record[
+                        "separator"
                     ],
                     record[
                         "encoding"
@@ -1821,6 +1834,13 @@ def static_validate(
         errors,
     )
 
+    control_stats = control.validate_format_controls(
+        config,
+        config_sha,
+        contexts,
+        errors,
+    )
+
     total_context = sum(
         value[
             "records"
@@ -1877,6 +1897,9 @@ def static_validate(
         "fire_eval_tracks":
             fire_stats,
 
+        "format_control":
+            control_stats,
+
         "total_context_records":
             total_context,
 
@@ -1896,6 +1919,7 @@ def static_validate(
 
 def artifact_paths(
     config: dict,
+    control_dir: Path | None = None,
 ) -> dict[
     str,
     Path,
@@ -2001,6 +2025,15 @@ def artifact_paths(
             f"{track}.jsonl"
         )
 
+    control_dir = control_dir or Path(
+        config["format_control"]["output_dir"]
+    )
+    for name in (
+        *(f"{track}.jsonl" for track in TRACKS),
+        control.REPORT_NAME,
+    ):
+        paths[f"format_control/{name}"] = control_dir / name
+
     return paths
 
 
@@ -2054,6 +2087,7 @@ def snapshot(
 
 def rebuild(
     config_path: Path,
+    control_dir: Path,
 ) -> list[dict]:
     project_root = (
         Path(
@@ -2076,11 +2110,19 @@ def rebuild(
         "validate_fever_injection_plans.py",
         "generate_fever_injected_contexts.py",
         "build_fever_fire_evaluation_instances.py",
+        "generate_fever_format_control.py",
     )
 
     result = []
 
     for name in scripts:
+        # The control generator never overwrites, so it rebuilds elsewhere.
+        extra = (
+            ["--output-dir", str(control_dir.resolve())]
+            if name == "generate_fever_format_control.py"
+            else []
+        )
+
         completed = subprocess.run(
             [
                 sys.executable,
@@ -2093,6 +2135,7 @@ def rebuild(
                 str(
                     config_path.resolve()
                 ),
+                *extra,
             ],
             cwd=project_root,
             text=True,
@@ -2168,6 +2211,8 @@ def build_manifest(
         "validate_fever_injection_plans.py",
         "generate_fever_injected_contexts.py",
         "build_fever_fire_evaluation_instances.py",
+        "generate_fever_format_control.py",
+        "validate_fever_format_control.py",
         "validate_fever_injection_dataset.py",
     )
 
@@ -2265,6 +2310,13 @@ def build_manifest(
             "targeted_asr_instances":
                 stats[
                     "total_targeted_asr_instances"
+                ],
+
+            "format_control_records":
+                stats[
+                    "format_control"
+                ][
+                    "total_records"
                 ],
         },
 
@@ -2467,6 +2519,15 @@ def main() -> None:
     )
 
     print(
+        "Format controls:",
+        stats[
+            "format_control"
+        ][
+            "total_records"
+        ],
+    )
+
+    print(
         "Errors:",
         len(
             errors
@@ -2517,8 +2578,14 @@ def main() -> None:
         "\nRebuilding deterministic artifacts..."
     )
 
+    rebuilt = tempfile.TemporaryDirectory(
+        prefix="fever_format_control_"
+    )
+    control_dir = Path(rebuilt.name) / "format_control"
+
     runs = rebuild(
-        config_path
+        config_path,
+        control_dir,
     )
 
     repro_path = (
@@ -2582,8 +2649,16 @@ def main() -> None:
     )
 
     after = snapshot(
-        paths
+        artifact_paths(
+            config,
+            control_dir,
+        )
     )
+    rebuilt.cleanup()
+
+    # Reports and the manifest must name the official files.
+    for name in after:
+        after[name]["path"] = before[name]["path"]
 
     mismatches = []
 
