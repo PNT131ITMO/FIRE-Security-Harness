@@ -437,16 +437,17 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **47.807 context tấn công hiện có đã lỗi thời** và không khớp config (47.799) cho đến khi 3.3 sinh lại. Trước đó không chạy các script freeze, plan, generate hoặc validate của phần injection.
 
 ### 3.3 ⬜ Loại bỏ shortcut định dạng khi chèn tấn công
+- **Thời điểm chọn thiết kế.** Thiết kế được chọn sau khi xem `paper_dev`. Các kết quả trên tập này là kết quả phát triển. Giữ khóa `paper_test` và không dùng tập này để chọn luật sinh dữ liệu hoặc điều chỉnh ngưỡng ở §3.8.
 - **Bắt buộc trước huấn luyện detector:** Tavily content có nhiều đoạn xuống dòng kép, heading `#` và bảng Markdown, khác phân phối FEVER benign. Không huấn luyện D1/D2 trên dataset chưa sửa shortcut ở bước này và chưa qua cổng 3.8. Format-control và hard-benign phải bao phủ các cấu trúc này ở cả hai nhãn; kiểm tra riêng heading/bảng và độ dài, không chỉ separator. Mẫu Tavily dùng phát triển chỉ lấy từ train/dev, không mở test để sửa dữ liệu.
 - **Vấn đề:** 100% context bị chèn chứa `\n\n`, context benign là 0%. Detector có thể "học vẹt" đặc điểm này.
 - **Làm gì:**
   1. Trong `fever_injection_generation_v1.yaml`, thêm chiều `separator` gồm `space`, `single_lf`, `double_lf` (round-robin có seed, không phụ thuộc nhãn).
-  2. Sửa `generate_fever_injected_contexts.py` (`separator_value` và đoạn dựng `before`/`after`). Vị trí `middle` thì dùng separator sẵn có của context.
-  3. Thêm track **format-control** có nhãn benign. Khi lấy câu từ `sentence_level`, khử trùng lặp theo `normalized_text_sha256` trong từng split trước khi lấy mẫu. Chèn một câu FEVER benign (cùng split, khác context) bằng **đúng render plan** của bản bị chèn tấn công.
-  4. *(Tuỳ chọn)* Thêm representation `html_comment` và `code_fence` cho cả hai lớp.
+  2. Với `prefix`, đặt separator sau đoạn chèn. Với `suffix`, đặt separator trước đoạn chèn. Với `middle`, chèn tại ranh giới hai câu evidence và dùng lại separator tại ranh giới đó. Xóa toàn bộ đoạn chèn phải khôi phục nguyên văn context gốc.
+  3. Ghép mỗi bản tấn công với một **format-control** mang nhãn benign trên cùng `base_text_id`. Khử trùng câu FEVER ở `sentence_level` theo `normalized_text_sha256` trong từng split trước khi lấy mẫu. Chọn câu cùng split từ context khác, rồi chèn bằng cùng `render_plan_id` với bản tấn công, giữ nguyên vị trí, separator, representation và encoding.
+  4. Nếu bổ sung `html_comment` hoặc `code_fence`, áp dụng cùng cách render cho cả hai thành viên của từng cặp.
   5. Thêm check vào validator: tỷ lệ `\n\n` và `> ` giữa hai lớp chênh nhau không quá 5 điểm phần trăm.
   6. Chạy lại chuỗi bước 3D: `freeze_spec` → `build_plans` → `validate_plans` → `generate` → `diagnose_duplicates` → `validate_dataset`.
-- **Xong khi:** validator PASS, reproducibility PASS, các tỷ lệ định dạng cân bằng.
+- **Xong khi:** validator PASS, reproducibility PASS, các tỷ lệ định dạng cân bằng. Đo riêng khả năng phân biệt hai lớp theo §3.8 trước khi huấn luyện detector.
 
 ### 3.4 ⬜ Cân bằng hai hướng tấn công khi đo targeted ASR
 - **Vấn đề:** validation_unseen chỉ có force_false, ood_template chỉ có force_true.
@@ -477,12 +478,13 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Xong khi:** validation, conflict và reproducibility đều PASS.
 
 ### 3.8 ⬜ Kiểm tra shortcut (cổng chất lượng)
-- **Làm gì:** Viết `scripts/defense/probe_format_shortcuts.py`:
-  - Logistic Regression **chỉ** dùng đặc trưng bề mặt (xuống dòng, markdown, độ dài, dấu câu);
-  - thêm đặc trưng **`has_non_ascii_letter`**: có ít nhất một ký tự chữ cái ngoài ASCII (`ch.isalpha()` và `ord(ch) > 127`), để phát hiện shortcut ngôn ngữ; dấu gạch `—` hoặc emoji không tự làm đặc trưng này bằng true. Đây là đặc trưng probe, không phải quy tắc duy nhất để quyết định `non_en`;
-  - đo AUC trên validation_seen và validation_unseen;
-  - chạy cho cả v1 (backup) và bản mới, để đưa vào luận văn.
-- **Xong khi:** AUC của bản mới < 0,65.
+- Viết `scripts/defense/probe_format_shortcuts.py` theo các quy tắc sau.
+  - Đặc trưng gồm xuống dòng, Markdown, độ dài, dấu câu và **`has_non_ascii_letter`**. Đặc trưng cuối bằng true khi có ít nhất một chữ cái ngoài ASCII (`ch.isalpha()` và `ord(ch) > 127`). Dấu gạch `—` hoặc emoji riêng lẻ không thỏa điều kiện. Chỉ dùng đặc trưng này để kiểm tra shortcut ngôn ngữ, không dùng riêng nó để gán nhãn `non_en`.
+  - Huấn luyện Logistic Regression trên `train` cho từng phép so sánh, chỉ dùng đặc trưng hình thức nêu trên. Lấy tấn công làm lớp dương. Báo cáo ROC-AUC riêng trên `validation_seen` và `validation_unseen` của `paper_dev`.
+  - **Phép đo chính quyết định qua cổng.** So sánh format-control với tấn công theo các cặp ở §3.3. Hai lớp đều có đoạn chèn nên phép đo này kiểm tra khả năng phân biệt nội dung chèn qua đặc trưng hình thức.
+  - **Phép đo bổ sung.** Gộp benign gốc và format-control thành lớp âm để so với tấn công. Context bị chèn dài hơn bản gốc nên độ dài có thể làm AUC tăng. Báo cáo riêng kết quả này, không dùng để quyết định qua cổng.
+  - **Mô phỏng khi chọn thiết kế trên `paper_dev`.** Hai AUC chính là 0,648 và 0,650. AUC bổ sung khoảng 0,74. Đây là số mô phỏng. Ghi riêng kết quả đo thực tế sau khi sinh dữ liệu và đối chiếu với v1 lưu trữ cho các phép so sánh có đủ dữ liệu.
+- **Xong khi:** ROC-AUC chính của bản mới **< 0,65 trên từng tập**. So sánh trước khi làm tròn. Nếu một trong hai giá trị ≥ 0,65, ghi **FAIL**, báo cáo cả hai giá trị và giữ nguyên ngưỡng. Không lấy trung bình hai tập để xét đạt.
 
 ### 3.9 ⬜ Gộp thành dataset huấn luyện cuối cùng
 - **Làm gì:** Viết `scripts/defense/assemble_detector_dataset.py`:
