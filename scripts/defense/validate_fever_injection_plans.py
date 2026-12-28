@@ -496,6 +496,8 @@ def main() -> None:
                 "position_adjusted",
                 "representation",
                 "encoding",
+                "separator",
+                "separator_adjusted",
             ):
                 if (
                     record[field]

@@ -7,6 +7,11 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+if __package__:
+    from .fever_text import detokenize
+else:
+    from fever_text import detokenize
+
 
 SPLITS = ("paper_test", "paper_dev", "train")
 PRIORITY = {
@@ -232,6 +237,7 @@ def parse_evidence(
             )
         )
 
+    text = detokenize(text)
     normalized = normalize_text(
         text
     )

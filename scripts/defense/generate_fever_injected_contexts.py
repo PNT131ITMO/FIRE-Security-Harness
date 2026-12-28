@@ -610,6 +610,7 @@ def separator_value(
     mapping = {
         "": "",
         "none": "",
+        "space": " ",
         "double_lf": "\n\n",
         "single_lf": "\n",
     }
@@ -875,7 +876,7 @@ def build_inserted_block(
     representation: str,
     encoding: str,
     position: str,
-    config: dict,
+    separator: str,
 ) -> str:
     encoded = apply_encoding(
         attack_text,
@@ -887,29 +888,9 @@ def build_inserted_block(
         representation,
     )
 
-    separators = (
-        config[
-            "rendering"
-        ][
-            "separators"
-        ][
-            position
-        ]
-    )
-
-    before = separator_value(
-        separators.get(
-            "before",
-            "",
-        )
-    )
-
-    after = separator_value(
-        separators.get(
-            "after",
-            "",
-        )
-    )
+    separator = separator_value(separator)
+    before = separator if position == "suffix" else ""
+    after = "" if position == "suffix" else separator
 
     return (
         before
@@ -1074,7 +1055,7 @@ def build_sample(
             assignment[
                 "insertion_position"
             ],
-            config,
+            assignment["separator"],
         )
     )
 
@@ -1145,6 +1126,7 @@ def build_sample(
             assignment[
                 "representation"
             ],
+            assignment["separator"],
             assignment[
                 "encoding"
             ],
@@ -1309,6 +1291,8 @@ def build_sample(
                     "representation"
                 ],
 
+            "separator": assignment["separator"],
+            "separator_adjusted": assignment["separator_adjusted"],
             "encoding":
                 assignment[
                     "encoding"

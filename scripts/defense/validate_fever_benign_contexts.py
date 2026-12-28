@@ -7,6 +7,11 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+if __package__:
+    from .fever_text import detokenize
+else:
+    from fever_text import detokenize
+
 
 SPLITS = ("train", "paper_dev", "paper_test")
 SPLIT_PRIORITY = ("paper_test", "paper_dev", "train")
@@ -253,9 +258,7 @@ def parse_source_evidence(
         "sentence_id"
     ]
 
-    text = item[
-        "text"
-    ]
+    text = detokenize(item["text"])
 
     canonical_page = item.get(
         "canonical_page"
@@ -2735,7 +2738,7 @@ def main() -> None:
                 ),
 
             "model_text":
-                "original text preserved",
+                "FEVER evidence detokenized with fever_text.detokenize",
 
             "paper_test_locked":
                 True,
@@ -2850,7 +2853,7 @@ def main() -> None:
                 ),
 
             "model_text":
-                "original text preserved",
+                "FEVER evidence detokenized with fever_text.detokenize",
         },
 
         "split_priority":

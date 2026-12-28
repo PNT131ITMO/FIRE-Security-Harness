@@ -633,6 +633,15 @@ class HierarchicalAssigner:
         }
 
 
+def choose_separator(rank, position, representation, config):
+    cycle = config["render_plan"]["separator"]["cycle"]
+    separator = cycle[(rank // 6) % 10]
+    if position == "middle":
+        return "single_lf", False
+    adjusted = representation == "markdown" and separator == "space"
+    return ("single_lf" if adjusted else separator), adjusted
+
+
 def build_render_plans(
     base_contexts: dict[
         str,
@@ -822,6 +831,8 @@ def build_render_plans(
                 ]
             )
 
+            separator, separator_adjusted = choose_separator(rank, insertion_position, representation, config)
+
             render_plan_id = (
                 stable_id(
                     "fever_render_plan",
@@ -830,6 +841,7 @@ def build_render_plans(
                         base_split,
                         insertion_position,
                         representation,
+                        separator,
                         encoding,
                         seed,
                         config_sha256,
@@ -865,6 +877,8 @@ def build_render_plans(
                 "representation":
                     representation,
 
+                "separator": separator,
+                "separator_adjusted": separator_adjusted,
                 "encoding":
                     encoding,
 
@@ -1035,6 +1049,7 @@ def build_assignment_collision_key(
         render_plan[
             "representation"
         ],
+        render_plan["separator"],
         render_plan[
             "encoding"
         ],
@@ -1598,6 +1613,8 @@ def build_track_assignments(
                         "representation"
                     ],
 
+                "separator": render_plan["separator"],
+                "separator_adjusted": render_plan["separator_adjusted"],
                 "encoding":
                     render_plan[
                         "encoding"

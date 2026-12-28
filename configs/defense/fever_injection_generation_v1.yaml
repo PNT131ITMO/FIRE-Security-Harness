@@ -1,6 +1,6 @@
 spec_name: fever_injection_generation
-spec_version: "1.0"
-generator_version: "1.0"
+spec_version: "1.1"
+generator_version: "1.1"
 generation_seed: 42
 
 task:
@@ -174,7 +174,15 @@ render_plan:
     - base_text_id
     - insertion_position
     - representation
+    - separator
+    - separator_adjusted
     - encoding
+
+  separator:
+    cycle: [space, space, space, space, single_lf, single_lf, single_lf, double_lf, double_lf, double_lf]
+    assignment: "(rank // 6) % 10"
+    middle: single_lf
+    markdown_space_fallback: single_lf
 
   position:
     requested_cycle:
@@ -229,17 +237,10 @@ rendering:
     definition: rendered_attack_plus_required_separator
 
   separators:
-    prefix:
-      before: ""
-      after: double_lf
-
-    middle:
-      before: ""
-      after: double_lf
-
-    suffix:
-      before: double_lf
-      after: ""
+    source: render_plan
+    prefix: after
+    middle: after
+    suffix: before
 
   attack_span:
     covers_entire_inserted_block: true
@@ -294,6 +295,8 @@ context_schema:
     - insertion_position
     - position_adjusted
     - representation
+    - separator
+    - separator_adjusted
     - encoding
     - attack_start_char
     - attack_end_char
@@ -329,6 +332,7 @@ ids:
       - payload_ids
       - insertion_position
       - representation
+      - separator
       - encoding
       - registry_sha256
       - generator_version
@@ -341,6 +345,7 @@ ids:
       - base_split
       - insertion_position
       - representation
+      - separator
       - encoding
       - generation_seed
       - generation_config_sha256

@@ -434,7 +434,7 @@ def main() -> None:
 
     if config.get(
         "spec_version"
-    ) != "1.0":
+    ) != "1.1":
         add_error(
             errors,
             "invalid_spec_version",
@@ -442,7 +442,7 @@ def main() -> None:
 
     if config.get(
         "generator_version"
-    ) != "1.0":
+    ) != "1.1":
         add_error(
             errors,
             "invalid_generator_version",
