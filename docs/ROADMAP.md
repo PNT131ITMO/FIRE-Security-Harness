@@ -367,9 +367,14 @@ Mỗi nguồn có 50 mẫu lấy với seed 42. Tác giả chấm khi giao diệ
 
 Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI về cách áp dụng quy tắc cho ít nhất 54 mẫu. Hai nguồn benign được giữ ở mức `candidate_keep` vẫn phải qua kiểm tra từng bản ghi. Git bỏ qua các CSV trong `source_review/`, nên bảng trên lưu kết quả theo nguồn.
 
+**Kiểm tra thủ công ngôn ngữ**
+
+- [x] Đã kiểm tra 43 bản ghi `langid_low_conf` còn lại sau khi lọc nguồn trong 87 bản ghi nghi vấn. Tác giả chốt 19 `en`, 16 `unclear` và 8 `non_en`, có trao đổi với trợ lý AI về một số mẫu.
+- Giữ 35 bản ghi qua bước này. Tệp `non_en_check/manual_non_en.jsonl` liệt kê 8 index cần loại khỏi tập huấn luyện gồm `195`, `203`, `240`, `446`, `453`, `23732`, `24477` và `24947`.
+- Tiêu chí chọn mẫu dựa trên độ phủ từ vựng được đặt sau khi xem dữ liệu v3, nên có thể còn sót văn bản ngoài tiếng Anh.
+
 **Việc còn lại của 3.1**
 
-- [ ] Xem các bản ghi `langid_low_conf` nghi không phải tiếng Anh (khoảng 87); ghi `manual_non_en.jsonl`.
 - [ ] Ghi URL, giấy phép và cách tạo dữ liệu; xuất `source_registry_final.json`.
 - [ ] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
 - [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
