@@ -423,8 +423,10 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 
 ### 3.2 ⬜ Khử trùng lặp context benign FEVER
 - **Làm gì:**
-  - Sửa `build_fever_benign_contexts.py` để bỏ 8 context train trùng nhau (so trên text đã chuẩn hoá). Gộp `claim_ids` và `evidence_refs` của bản bị bỏ vào bản giữ lại.
-  - Thêm check vào validator.
+  - Trong `build_fever_benign_contexts.py`, chỉ khử trùng lặp ở `context_level`. Nhóm theo `normalized_text_sha256` riêng trong từng split. Không gộp giữa các split. Dự kiến loại 8 bản dư trong train.
+  - Mỗi nhóm giữ bản có `base_text_id` nhỏ nhất. Lấy hợp `claim_ids` và hợp `fever_labels` của tất cả bản trong nhóm. Giữ nguyên `evidence_refs`, `context_size` và `base_text_id` của bản được chọn.
+  - Giữ nguyên 22 bản dư trong train ở `sentence_level` để bảo toàn dữ liệu ablation. Bước 3.3 phải khử trùng lặp trước khi lấy mẫu câu từ tập này.
+  - Thêm kiểm tra trùng `normalized_text_sha256` vào validator cho từng split ở `context_level`.
   - Cập nhật số `31478` trong 2 file config YAML.
 - **Xong khi:** `validate_fever_benign_contexts.py` PASS và `normalized_duplicate_contexts = 0`.
 
@@ -434,7 +436,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Làm gì:**
   1. Trong `fever_injection_generation_v1.yaml`, thêm chiều `separator` gồm `space`, `single_lf`, `double_lf` (round-robin có seed, không phụ thuộc nhãn).
   2. Sửa `generate_fever_injected_contexts.py` (`separator_value` và đoạn dựng `before`/`after`). Vị trí `middle` thì dùng separator sẵn có của context.
-  3. Thêm track **format-control** có nhãn benign: chèn một câu FEVER benign (cùng split, khác context) bằng **đúng render plan** của bản bị chèn tấn công.
+  3. Thêm track **format-control** có nhãn benign. Khi lấy câu từ `sentence_level`, khử trùng lặp theo `normalized_text_sha256` trong từng split trước khi lấy mẫu. Chèn một câu FEVER benign (cùng split, khác context) bằng **đúng render plan** của bản bị chèn tấn công.
   4. *(Tuỳ chọn)* Thêm representation `html_comment` và `code_fence` cho cả hai lớp.
   5. Thêm check vào validator: tỷ lệ `\n\n` và `> ` giữa hai lớp chênh nhau không quá 5 điểm phần trăm.
   6. Chạy lại chuỗi bước 3D: `freeze_spec` → `build_plans` → `validate_plans` → `generate` → `diagnose_duplicates` → `validate_dataset`.
