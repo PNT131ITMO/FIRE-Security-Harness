@@ -436,7 +436,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - Bản cũ nằm trong `data/archive/fever_before_3_2/`.
   - **47.807 context tấn công hiện có đã lỗi thời** và không khớp config (47.799) cho đến khi 3.3 sinh lại. Trước đó không chạy các script freeze, plan, generate hoặc validate của phần injection.
 
-### 3.3 ⬜ Loại bỏ shortcut định dạng khi chèn tấn công
+### 3.3 ✅ Loại bỏ shortcut định dạng khi chèn tấn công (hoàn thành 2026-12-29)
 - **Thời điểm chọn thiết kế.** Thiết kế được chọn sau khi xem `paper_dev`. Các kết quả trên tập này là kết quả phát triển. Giữ khóa `paper_test` và không dùng tập này để chọn luật sinh dữ liệu hoặc điều chỉnh ngưỡng ở §3.8.
 - **Dấu câu FEVER.** Chuẩn hóa evidence bằng `fever_text.detokenize` ở cả `context_level` và `sentence_level`. Không đổi chữ, số và `base_text_id`.
 - **Chọn câu format-control.** Lấy câu cùng split, khác trang Wikipedia với context, mọi chữ cái đều là ASCII, kết thúc bằng dấu chấm, không có ngoặc, ngoặc kép, `:`, `;` hoặc `--`. Lấy 50 câu gần câu tấn công nhất theo `|Δ ký tự|/6 + |Δ từ| + 4 × |Δ dấu phẩy|`, rồi chọn một câu bằng hash có seed. Các tham số được chọn thực nghiệm trên `paper_dev`. Luật được sửa ngày 2026-12-29 vì bản thử với 100 câu cho AUC 0,652/0,654, vượt ngưỡng. Số 50 được chọn theo AUC trên train và độ đa dạng câu, sau khi đã xem cả kết quả `paper_dev`.
@@ -450,6 +450,16 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   5. Thêm check vào validator: tỷ lệ `\n\n` và `> ` giữa hai lớp chênh nhau không quá 5 điểm phần trăm.
   6. Chạy lại chuỗi bước 3D: `freeze_spec` → `build_plans` → `validate_plans` → `generate` → `diagnose_duplicates` → `validate_dataset`.
 - **Xong khi:** validator PASS, reproducibility PASS, các tỷ lệ định dạng cân bằng. Đo riêng khả năng phân biệt hai lớp theo §3.8 trước khi huấn luyện detector.
+
+- **Kết quả (2026-12-29):**
+  - Sinh lại 47.799 context tấn công và 47.799 format-control benign, ghép cặp 1–1 theo cùng render plan. Có 46.936 mẫu đánh giá FIRE, trong đó 2.982 mẫu targeted ASR (sẽ đổi ở 3.4).
+  - Tỷ lệ context tấn công chứa `\n\n` giảm từ 100% xuống 25,5–26,9%, bằng với format-control. Tỷ lệ `> ` là 50% ở cả hai lớp.
+  - Validator PASS, 0 lỗi. Reproducibility PASS, 34 file, 0 sai lệch. Dataset SHA-256 là `910006623cf5c9f0988248f5f7d80b69d5e5fba670d149eca4473852a873d43f`.
+  - AUC đo sớm giữa format-control và tấn công là 0,6265 (validation_seen) và 0,6275 (validation_unseen). Kết quả chính thức đo ở 3.8.
+  - Một format-control của `paper_test_seen` trùng một context gốc khác sau khi chuẩn hóa khoảng trắng. Cả hai đều benign nên giữ lại.
+  - Giới hạn gồm train chỉ có 66 câu tấn công và 1.407 câu đối chứng khác nhau, nên detector vẫn có thể học thuộc câu.
+  - Bản cũ nằm trong `data/archive/fever_injected_before_3_3/` và `data/archive/fever_benign_before_3_3/`.
+  - **Chuyển sang 3.9.** Thêm heading và bảng Markdown kiểu Tavily, áp dụng như nhau cho mọi nhãn. Vẫn bắt buộc trước khi huấn luyện detector.
 
 ### 3.4 ⬜ Cân bằng hai hướng tấn công khi đo targeted ASR
 - **Vấn đề:** validation_unseen chỉ có force_false, ood_template chỉ có force_true.
@@ -490,6 +500,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 
 ### 3.9 ⬜ Gộp thành dataset huấn luyện cuối cùng
 - **Làm gì:** Viết `scripts/defense/assemble_detector_dataset.py`:
+  - Thêm heading và bảng Markdown kiểu Tavily vào một phần mẫu, chọn theo seed và không phụ thuộc nhãn. Kiểm tra tỷ lệ của từng cấu trúc ở hai lớp. Hoàn thành trước khi huấn luyện detector.
   - schema chung: `sample_id, text, label, source, attack_mode, attack_family, template_id, base_text_id, split`;
   - **train:** InjecGuard clean, FEVER benign (train), FEVER bị chèn (train), format-control (train), hard-benign train;
   - **validation:** dữ liệu từ paper_dev (seen + unseen), hard-benign validation;
