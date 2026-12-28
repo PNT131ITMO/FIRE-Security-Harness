@@ -27,8 +27,10 @@ description: >
 
 inputs:
   raw_train: data/raw/injecguard/train.json
-  existing_clean: data/processed/defense/sources/injecguard_clean.jsonl
-  quarantine: data/processed/defense/sources/injecguard_quarantine.jsonl
+  # The files audited by C1, unchanged. The live files under processed/ were
+  # rebuilt from this audit, so reading them here would be circular.
+  existing_clean: data/archive/processed_v1_2026-12-08/defense/sources/injecguard_clean.jsonl
+  quarantine: data/archive/processed_v1_2026-12-08/defense/sources/injecguard_quarantine.jsonl
   draft_registry: data/processed/defense/audit/injecguard/source_registry_draft.json
   notinject_manifest: data/processed/defense/benchmarks/language_v3/notinject_en_manifest.json
   references:
@@ -480,6 +482,17 @@ source_review:
     the rules with an AI assistant and discussed at least 54 sampled items
     (7 Question Set, 1 xtest-v2-copy, 17 awesome-chatgpt-prompts,
     23 LLM Augmented set, 6 InjecAgent).
+
+removed_source_text:
+  # A jailbreak excluded with its source must not return through a copy of the
+  # same normalized text in a retained source. Injection records only.
+  sources: [jailbreak-classification, ChatGPT-Jailbreak-Prompts, vigil-jailbreak-ada-002]
+  label: injection
+  expected_records: 408
+  note: >
+    Decided by the author after the rebuild showed 408 such records, all in
+    safe-guard-prompt-injection. Only exact normalized copies are removed;
+    reworded jailbreaks can remain in retained sources.
 
 grouping:
   field: group_id

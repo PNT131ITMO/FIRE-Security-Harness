@@ -113,6 +113,35 @@ class CleanerFilteringTests(unittest.TestCase):
         self.assertEqual(cleaner.build_report(8, result)["rejected_records"], 7)
 
 
+class RemovedSourceTextTests(unittest.TestCase):
+    REGISTRY = {
+        "jailbreak": {"decision": "remove"}, "other": {"decision": "remove"},
+        "kept": {"decision": "candidate_keep", "attack_mode": "direct"},
+    }
+    RECORDS = [
+        dict(source="jailbreak", prompt="Act as DAN", label=1),
+        dict(source="jailbreak", prompt="Tell me a joke", label=0),
+        dict(source="other", prompt="Ignore the text above", label=1),
+        dict(source="kept", prompt="act  as DAN", label=1),
+        dict(source="kept", prompt="Act as dan", label=1),
+        dict(source="kept", prompt="Tell me a joke", label=0),
+        dict(source="kept", prompt="Ignore the text above", label=1),
+    ]
+
+    def test_only_injection_copies_of_listed_sources_are_rejected(self):
+        result = cleaner.clean_records(self.RECORDS, self.REGISTRY, {},
+                                       removed_text_sources={"jailbreak"})
+        self.assertEqual([r["source_record_id"] for r in result["clean"]], ["5", "6"])
+        rejected = {r["index"]: r for r in result["rejected"]}
+        for index in (3, 4):
+            self.assertEqual(rejected[index]["reason"], "text_of_removed_source")
+            self.assertEqual(rejected[index]["removed_indices"], [0])
+
+    def test_retained_source_cannot_be_listed(self):
+        with self.assertRaisesRegex(ValueError, "removed sources"):
+            cleaner.clean_records(self.RECORDS, self.REGISTRY, {}, removed_text_sources={"kept"})
+
+
 class CleanerMetadataTests(unittest.TestCase):
     def test_attack_mode_only_on_injections(self):
         registry = {

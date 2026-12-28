@@ -259,7 +259,7 @@ Các bước đã xong:
 
 Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9 dưới đây. Dữ liệu v1 đã được backup ở `data/archive/processed_v1_2026-12-08/`, code v1 đã commit (`4c6afe1`).
 
-### 3.1 🔧 Rà soát quarantine và clean InjecGuard
+### 3.1 ✅ Rà soát quarantine và clean InjecGuard (hoàn thành 2026-12-28)
 - **Vấn đề:** tập clean chỉ có 7,5% injection, gần như toàn bộ là injection *trực tiếp*. Audit 3A chỉ so khớp chuỗi; không thể áp ngưỡng semantic nghiêm hơn riêng cho quarantine (P1). Tỷ lệ 20–25% không phải căn cứ giữ/loại nguồn (P3). TaskTracker có các bản sạch/bị chèn dùng chung văn bản nền, cần tránh rò rỉ khi chia split (P4).
 - **Sửa thiết kế trước triển khai (2026-12-10):** config giữ tên `injecguard_quarantine_review_v1.yaml` nhưng nâng **`spec_version: "1.1"`**. Lý do: cùng luật hard cho mọi dữ liệu được giữ lại; không bỏ sót payload ngắn; báo cáo phân phối thực thay chỉ tiêu tỷ lệ; bổ sung nhóm văn bản nền. Thay YAML không đồng nghĩa đã audit lại hoặc tái tạo dataset.
 - **Chốt phạm vi ngôn ngữ (2026-12-11):** toàn bộ pipeline dùng tiếng Anh theo [threat model §9](threat_model.md#9-ngoài-phạm-vi-và-giới-hạn-kết-luận). Tham chiếu NotInject trong các bước dưới là **NotInject-EN, đúng 254 câu**. Audit lịch sử dùng tập đa ngôn ngữ không thay thế nghiệm thu sau lọc ngôn ngữ.
@@ -384,11 +384,16 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 **Việc còn lại của 3.1**
 
 - [x] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
-  - Bản xem trước có 68.488 bản ghi, gồm 57.259 benign và 11.229 injection (8.059 `direct`, 3.170 `indirect`). Có 701 bản ghi `hard_benign_source` và 16 bản ghi `language: unclear`.
+  - Tập cuối có 68.080 bản ghi, gồm 57.259 benign và 10.821 injection (7.651 `direct`, 3.170 `indirect`). Có 701 bản ghi `hard_benign_source` và 16 bản ghi `language: unclear`.
   - `group_id` nối các bản ghi, không phân biệt nguồn và nhãn, khi có chung một câu từ 60 ký tự hoặc 25 từ liên tiếp, với điều kiện đoạn chung đó có trong tối đa 20 bản ghi. Ngưỡng được chọn sau khi xem dữ liệu.
-  - Kết quả có 58.611 nhóm, trong đó 1.139 nhóm có cả hai nhãn và 130 nhóm gồm nhiều nguồn. Nhóm lớn nhất có 490 bản ghi hackaprompt dùng chung mẫu tấn công. Trong TaskTracker, mọi cặp benign–injection có chung 25 từ liên tiếp (đoạn chung có trong tối đa 60 bản ghi) đều cùng nhóm.
+  - Kết quả có 58.362 nhóm, trong đó 1.138 nhóm có cả hai nhãn và 124 nhóm gồm nhiều nguồn. Nhóm lớn nhất có 490 bản ghi hackaprompt dùng chung mẫu tấn công. Trong TaskTracker, mọi cặp benign–injection có chung 25 từ liên tiếp (đoạn chung có trong tối đa 60 bản ghi) đều cùng nhóm.
   - `synthetic` để `null` vì dữ liệu gốc không ghi ở cấp bản ghi. Cách tạo theo nguồn nằm trong `creation_method` của registry.
-- [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
+- [x] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
+  - [validate_injecguard_clean.py](../scripts/defense/validate_injecguard_clean.py) đạt 21/21 kiểm tra trên file thật, đối chiếu trực tiếp với raw, registry và các file audit. Điểm cosine lấy từ log C1, các luật so chuỗi được tính lại.
+  - `injecguard_clean.jsonl` có 68.080 bản ghi (SHA-256 `186cb2d2…`), tỷ lệ injection 15,9%, so với 48.768 bản ghi và 7,5% trước đây. `injecguard_quarantine.jsonl` nay chứa 6.309 bản ghi bị loại và có text không nằm trong clean (SHA-256 `ea9e54d8…`), không dùng để huấn luyện.
+  - Bản cũ nằm trong `data/archive/processed_v1_2026-12-08/defense/sources/`, và YAML của audit C1 trỏ vào đó để có thể chạy lại. Báo cáo mới nằm trong `audit/injecguard/decontamination_final/`.
+  - Các file hard-benign vẫn được tạo từ tập cũ, cần chạy lại ở 3.5 và cập nhật số lượng trong `hard_benign_generation_v1.yaml`.
+  - Loại 408 injection của safe-guard-prompt-injection vì trùng text với ba nguồn jailbreak đã loại. Tác giả quyết định việc này sau khi xem tập đã dựng (luật `removed_source_text` trong YAML). Chỉ bắt text trùng sau chuẩn hóa, nên jailbreak viết khác vẫn có thể còn trong tập.
 
 - **Làm gì:**
   1. Config đã tạo: `configs/defense/injecguard_quarantine_review_v1.yaml`, gồm các quyết định:

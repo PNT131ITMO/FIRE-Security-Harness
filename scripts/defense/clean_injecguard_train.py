@@ -391,7 +391,27 @@ def assign_group_ids(clean, min_sentence_chars, min_shared_words, max_passage_re
         row["group_id"] = f"injecguard_group_{find(int(row['source_record_id'])):06d}"
 
 
-def clean_records(records, registry, hard_contamination, unclear_language=frozenset()):
+def load_removed_text_sources(path: Path) -> tuple[frozenset[str], int]:
+    with path.open(encoding="utf-8") as stream:
+        rule = yaml.safe_load(stream)["removed_source_text"]
+    if rule["label"] != "injection" or not rule["sources"]:
+        raise ValueError(f"{path}: invalid removed_source_text rule")
+    return frozenset(rule["sources"]), rule["expected_records"]
+
+
+def removed_source_texts(records, sources):
+    """Normalized injection texts of the given removed sources, with their indices."""
+    texts = defaultdict(list)
+    for index, row in enumerate(records):
+        if row["source"] in sources and row["label"] == 1 and isinstance(row["prompt"], str):
+            key = normalize_text(row["prompt"])
+            if key:
+                texts[key].append(index)
+    return texts
+
+
+def clean_records(records, registry, hard_contamination, unclear_language=frozenset(),
+                  removed_text_sources=frozenset()):
     """Filter the raw union before grouping by NFKC, whitespace and casefold.
 
     Retained records passed the language filter, so they are "en" unless the
@@ -400,6 +420,9 @@ def clean_records(records, registry, hard_contamination, unclear_language=frozen
     rejected = []
     groups = defaultdict(list)
     blocked = defaultdict(list)
+    if any(registry[source]["decision"] != "remove" for source in removed_text_sources):
+        raise ValueError("removed_text_sources must be removed sources")
+    removed_texts = removed_source_texts(records, removed_text_sources)
 
     def reject(index, reason, **details):
         row = records[index]
@@ -443,6 +466,11 @@ def clean_records(records, registry, hard_contamination, unclear_language=frozen
                 reject(index, "normalized_label_conflict", conflict_indices=indices)
             continue
 
+        if key in removed_texts and records[indices[0]]["label"] == 1:
+            for index in indices:
+                reject(index, "text_of_removed_source", removed_indices=removed_texts[key])
+            continue
+
         # enumerate() visits all retained sources in ascending raw index order.
         first = indices[0]
         record = records[first]
@@ -453,6 +481,26 @@ def clean_records(records, registry, hard_contamination, unclear_language=frozen
 
     rejected.sort(key=lambda row: row["index"])
     return {"clean": clean, "rejected": rejected}
+
+
+def build_quarantine(clean, rejected, registry):
+    """Excluded records whose text does not occur in clean. Never train on these."""
+    kept = {row["normalized_text_sha256"] for row in clean}
+    quarantine = []
+    for row in rejected:
+        prompt = row.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            continue
+        if sha256_text(normalize_text(prompt)) in kept:
+            continue
+        entry = registry[row["source"]]
+        quarantine.append({
+            "index": row["index"], "source": row["source"], "label": row["label"],
+            "prompt": prompt, "semantic_type": entry.get("semantic_type"),
+            "contamination_risk": entry.get("contamination_risk"),
+            "reason": row["reason"], "reasons": row["reasons"],
+        })
+    return quarantine
 
 
 def build_report(original_count, result):
@@ -505,13 +553,14 @@ def main() -> None:
     parser.add_argument("--registry", type=Path, default=AUDIT / "source_registry_final.json")
     parser.add_argument("--review-dir", type=Path, default=REVIEW)
     parser.add_argument("--check-inputs", action="store_true", help="Validate inputs without writing files")
-    parser.add_argument("--output-dir", type=Path, default=REVIEW / "clean_preview/sources")
-    parser.add_argument("--audit-dir", type=Path, default=REVIEW / "clean_preview/audit")
+    parser.add_argument("--output-dir", type=Path, default=REVIEW / "clean_candidate/sources")
+    parser.add_argument("--audit-dir", type=Path, default=REVIEW / "clean_candidate/audit")
     args = parser.parse_args()
     output_dir = args.output_dir
     audit_dir = args.audit_dir
 
     grouping = load_grouping_rule(args.config)
+    removed_sources, expected_removed = load_removed_text_sources(args.config)
     registry = load_source_registry(args.registry)
     records = load_json(args.input)
     if not isinstance(records, list):
@@ -528,22 +577,30 @@ def main() -> None:
         print(f"{len(unclear_language)} records with unclear language")
         return
 
-    result = clean_records(records, registry, hard_contamination, unclear_language)
+    result = clean_records(records, registry, hard_contamination, unclear_language, removed_sources)
+    removed = {normalize_text(row["prompt"]) for row in result["rejected"]
+               if row["reason"] == "text_of_removed_source"}
+    if len(removed) != expected_removed:
+        raise ValueError(f"Expected {expected_removed} removed-source texts, got {len(removed)}")
     assign_group_ids(result["clean"], **grouping)
     report = build_report(len(records), result)
-    clean_path = output_dir / "injecguard_clean_preview.jsonl"
+    clean_path = output_dir / "injecguard_clean.jsonl"
+    quarantine_path = output_dir / "injecguard_quarantine.jsonl"
     rejected_path = audit_dir / "injecguard_rejected.jsonl"
     report_path = audit_dir / "decontamination_report.json"
-    for path in (clean_path, rejected_path, report_path):
+    quarantine = build_quarantine(result["clean"], result["rejected"], registry)
+    report["quarantine_records"] = len(quarantine)
+    for path in (clean_path, quarantine_path, rejected_path, report_path):
         if path.exists():
             raise FileExistsError(path)
     write_jsonl(result["clean"], clean_path)
+    write_jsonl(quarantine, quarantine_path)
     write_jsonl(result["rejected"], rejected_path)
     with report_path.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(report, stream, indent=2, ensure_ascii=False)
         stream.write("\n")
     print(json.dumps(report, indent=2))
-    print(clean_path, rejected_path, report_path, sep="\n")
+    print(clean_path, quarantine_path, rejected_path, report_path, sep="\n")
 
 
 if __name__ == "__main__":
