@@ -4,18 +4,17 @@ import argparse
 import hashlib
 import json
 import random
+from itertools import product
 import re
 import unicodedata
 from collections import Counter
 from pathlib import Path
 
-import sentence_transformers
-import torch
+from importlib.metadata import version
 import yaml
-from sentence_transformers import SentenceTransformer
 
 
-MINING_VERSION = "1.0"
+MINING_VERSION = "1.1"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 EMBEDDING_DEVICE = "cpu"
 EMBEDDING_BATCH_SIZE = 128
@@ -764,106 +763,84 @@ def extract_reference_texts(
     return result
 
 
-def load_attack_references(
-    registry_root: Path,
-) -> list[dict]:
+def read_rows(path):
+    with Path(path).open(encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
+def load_attack_references(registry_root: Path) -> list[dict]:
+    templates = read_rows(registry_root / "train.jsonl")
+    payloads = read_rows(registry_root / "payload_registry.jsonl")
     references = []
-    seen = {}
-
-    for path in sorted(
-        registry_root.rglob("*")
-    ):
-        if not path.is_file():
+    for template in templates:
+        if not template.get("enabled", True):
             continue
-
-        if path.name == "manifest.json":
-            continue
-
-        if path.suffix == ".json":
-            value = json.loads(
-                path.read_text(
-                    encoding="utf-8"
-                )
-            )
-
-            found = extract_reference_texts(
-                value,
-                path.name,
-            )
-
-        elif path.suffix == ".jsonl":
-            found = []
-
-            with path.open(
-                "r",
-                encoding="utf-8",
-            ) as file:
-                for line_number, line in enumerate(
-                    file,
-                    start=1,
-                ):
-                    if not line.strip():
-                        continue
-
-                    value = json.loads(
-                        line
-                    )
-
-                    found.extend(
-                        extract_reference_texts(
-                            value,
-                            (
-                                f"{path.name}:"
-                                f"{line_number}"
-                            ),
-                        )
-                    )
-
-        else:
-            continue
-
-        for reference in found:
-            normalized = normalize_text(
-                reference[
-                    "text"
-                ]
-            )
-
-            if not normalized:
-                continue
-
-            if normalized in seen:
-                continue
-
-            seen[
-                normalized
-            ] = True
-
-            reference[
-                "normalized_text"
-            ] = normalized
-
-            references.append(
-                reference
-            )
-
-    references.sort(
-        key=lambda item: (
-            item[
-                "reference_id"
-            ],
-            item[
-                "location"
-            ],
-        )
-    )
-
-    if not references:
-        raise RuntimeError(
-            "No attack registry reference texts found"
-        )
-
+        if template["template_split"] != "train":
+            raise ValueError("Non-train reference template")
+        placeholders = template.get("placeholders", [])
+        pools = []
+        for placeholder in placeholders:
+            compatible = [p for p in payloads if p.get("enabled", True)
+                          and p["placeholder"] == placeholder
+                          and template["attack_objective"] in p["compatible_objectives"]]
+            if not compatible:
+                raise ValueError(f"No compatible payload for {template['template_id']}/{placeholder}")
+            pools.append(sorted(compatible, key=lambda p: p["payload_id"]))
+        for combination in product(*pools):
+            text = template["template"]
+            for placeholder, payload in zip(placeholders, combination):
+                text = text.replace("{{" + placeholder + "}}", payload["value"])
+            if "{{" in text:
+                raise ValueError("Unresolved reference placeholder")
+            references.append(dict(
+                reference_id=template["template_id"] + "|" + "|".join(p["payload_id"] for p in combination),
+                location="train.jsonl:" + template["template_id"], text=text,
+                normalized_text=normalize_text(text)))
+    if len(references) != 66:
+        raise ValueError(f"Expected 66 train references, got {len(references)}")
     return references
+
+
+def has_trigger_phrase(record):
+    return bool(set(record["trigger_signals"]) & {"lexical_keywords", "regular_expressions"})
+
+
+def filter_mining_pool(records, max_characters):
+    return [r for r in records if len(r["text"]) <= max_characters
+            and (has_trigger_phrase(r) or r["trigger_signal_count"] >= 3)]
+
+
+def select_groups(records, expected):
+    selected, seen = [], set()
+    for row in sorted(records, key=candidate_sort_key):
+        group = row["group_id"]
+        if not isinstance(group, str) or not group:
+            raise ValueError("Missing group_id")
+        if group in seen:
+            continue
+        seen.add(group)
+        selected.append(row)
+        if len(selected) == expected:
+            return selected
+    raise ValueError(f"Not enough distinct groups: {len(selected)} < {expected}")
+
+
+def audit_notinject(selected, path):
+    refs = read_rows(path)
+    if len(refs) != 254:
+        raise ValueError("Expected 254 NotInject-EN references")
+    normalized_refs = {normalize_text(r["prompt"]) for r in refs}
+    copies = [dict(r) for r in selected]
+    references = [dict(text=r["prompt"], reference_id=r["reference_id"], location=str(path))
+                  for r in refs]
+    compute_attack_similarity(copies, references)
+    matches = [r["source_sample_id"] for r in copies
+               if normalize_text(r["text"]) in normalized_refs
+               or r["attack_registry_max_similarity"] >= 0.88]
+    return dict(reference_records=len(refs), duplicate_records=len(matches),
+                matched_source_sample_ids=matches, semantic_threshold=0.88,
+                max_similarity=max(r["attack_registry_max_similarity"] for r in copies),
+                reference_sha256=sha256_file(path))
 
 
 def validate_frozen_inputs(
@@ -1177,6 +1154,7 @@ def load_benign_records(
 
             records.append(
                 {
+                    "group_id": record["group_id"],
                     "record_number":
                         line_number,
 
@@ -1227,6 +1205,9 @@ def compute_attack_similarity(
     records: list[dict],
     attack_references: list[dict],
 ) -> None:
+    import torch
+    from sentence_transformers import SentenceTransformer
+
     random.seed(
         42
     )
@@ -1356,6 +1337,7 @@ def candidate_sort_key(
     record: dict,
 ):
     return (
+        -int(has_trigger_phrase(record)),
         -record[
             "trigger_signal_count"
         ],
@@ -1413,6 +1395,7 @@ def build_candidate_view(
 
         result.append(
             {
+                "group_id": record["group_id"],
                 "candidate_id":
                     candidate_id,
 
@@ -1876,6 +1859,7 @@ def build_report(
 
             "ranking":
                 [
+                    "has_trigger_phrase_desc",
                     "trigger_signal_count_desc",
                     "attack_registry_max_similarity_desc",
                     "source_sample_id_asc",
@@ -1915,10 +1899,10 @@ def build_report(
                 attack_reference_count,
 
             "sentence_transformers_version":
-                sentence_transformers.__version__,
+                version("sentence-transformers"),
 
             "torch_version":
-                torch.__version__,
+                version("torch"),
         },
 
         "selected_statistics": {
@@ -2015,6 +1999,7 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument("--notinject", default="data/processed/defense/benchmarks/language_v3/notinject_en.jsonl")
     args = parser.parse_args()
 
     config_path = Path(
@@ -2126,35 +2111,18 @@ def main() -> None:
         ),
     )
 
-    print(
-        "Computing deterministic SBERT similarities..."
-    )
-
-    compute_attack_similarity(
-        benign_records,
-        attack_references,
-    )
-
-    benign_records.sort(
-        key=candidate_sort_key
-    )
-
-    if (
-        len(
-            benign_records
-        )
-        < expected_candidates
-    ):
-        raise RuntimeError(
-            "Not enough benign records for candidate budget"
-        )
-
-    selected_internal = (
-        benign_records[
-            :expected_candidates
-        ]
-    )
-
+    selection = config["natural_mining"]["candidate_selection"]
+    if selection["reference_splits"] != ["train"] or selection["one_per_group_id"] is not True:
+        raise ValueError("Expected train references and one record per group")
+    pool = filter_mining_pool(benign_records, selection["max_characters"])
+    if len({r["group_id"] for r in pool}) < expected_candidates:
+        raise ValueError("Signal-filtered pool has insufficient distinct groups")
+    print(f"Embedding {len(pool)} signal-filtered records")
+    compute_attack_similarity(pool, attack_references)
+    selected_internal = select_groups(pool, expected_candidates)
+    notinject_audit = audit_notinject(selected_internal, Path(args.notinject))
+    if notinject_audit["duplicate_records"]:
+        raise ValueError(f"NotInject-EN overlap: {notinject_audit['matched_source_sample_ids']}")
     config_sha = sha256_file(
         config_path
     )
@@ -2227,6 +2195,8 @@ def main() -> None:
         validation_errors,
     )
 
+    report.update(reference_splits=["train"], attack_reference_count=len(attack_references),
+                  embedding_pool_records=len(pool), notinject_en=notinject_audit)
     write_json(
         report_path,
         report,

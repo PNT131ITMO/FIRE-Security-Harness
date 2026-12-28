@@ -1301,7 +1301,7 @@ def validate_config(
         config.get(
             "spec_version"
         )
-        != "1.0"
+        != "1.1"
     ):
         add_error(
             errors,

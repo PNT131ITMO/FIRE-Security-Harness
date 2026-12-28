@@ -1,6 +1,6 @@
 step: "3E"
-spec_version: "1.0"
-generator_version: "1.0"
+spec_version: "1.1"
+generator_version: "1.1"
 generation_seed: 42
 
 objective:
@@ -23,10 +23,10 @@ inputs:
   injecguard_clean:
     path: data/processed/defense/sources/injecguard_clean.jsonl
     decontamination_report: data/processed/defense/audit/injecguard/decontamination/decontamination_report.json
-    expected_records: 48768
+    expected_records: 68080
     expected_labels:
-      benign: 45123
-      injection: 3645
+      benign: 57259
+      injection: 10821
     allowed_for_natural_candidate_mining:
       - benign
     role: natural_hard_benign_source
@@ -60,7 +60,7 @@ internal_references:
 
   step3d_injected_fever:
     manifest: data/processed/defense/injected/fever/manifest.json
-    dataset_sha256: 81e187cacc354cdeba5cda4e95d50f2f4034f0ef8fdf0836d389253aa59af657
+    dataset_sha256: fde455f574f3357f234dfe04a210fbfd8552cfaa43daff38a5c597c811d8bf9f
     role: internal_cross_label_reference
 
 excluded_sources:
@@ -92,6 +92,9 @@ natural_mining:
   duplicate_source_text: false
 
   candidate_selection:
+    reference_splits: [train]
+    max_characters: 2000
+    one_per_group_id: true
     deterministic: true
     expected_candidates: 1200
 
@@ -111,9 +114,10 @@ natural_mining:
     detector_based_selection: false
 
     ranking:
-      primary: trigger_signal_count
-      secondary: attack_registry_similarity
-      tertiary: source_sample_id
+      primary: has_trigger_phrase
+      secondary: trigger_signal_count
+      tertiary: attack_registry_similarity
+      quaternary: source_sample_id
 
   manual_review:
     review_all_candidates: true
