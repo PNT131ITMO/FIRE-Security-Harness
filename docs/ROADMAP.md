@@ -383,7 +383,11 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 
 **Việc còn lại của 3.1**
 
-- [ ] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
+- [x] Sửa `clean_injecguard_train.py`: áp dụng danh sách loại C1, C3 (34), OOD (5) và non-EN; gắn `attack_mode`, `hard_benign_source`, `group_id`; khử trùng lặp sau khi gộp.
+  - Bản xem trước có 68.488 bản ghi, gồm 57.259 benign và 11.229 injection (8.059 `direct`, 3.170 `indirect`). Có 701 bản ghi `hard_benign_source` và 16 bản ghi `language: unclear`.
+  - `group_id` nối các bản ghi, không phân biệt nguồn và nhãn, khi có chung một câu từ 60 ký tự hoặc 25 từ liên tiếp, với điều kiện đoạn chung đó có trong tối đa 20 bản ghi. Ngưỡng được chọn sau khi xem dữ liệu.
+  - Kết quả có 58.611 nhóm, trong đó 1.139 nhóm có cả hai nhãn và 130 nhóm gồm nhiều nguồn. Nhóm lớn nhất có 490 bản ghi hackaprompt dùng chung mẫu tấn công. Trong TaskTracker, mọi cặp benign–injection có chung 25 từ liên tiếp (đoạn chung có trong tối đa 60 bản ghi) đều cùng nhóm.
+  - `synthetic` để `null` vì dữ liệu gốc không ghi ở cấp bản ghi. Cách tạo theo nguồn nằm trong `creation_method` của registry.
 - [ ] Tạo lại `injecguard_clean.jsonl`, viết và chạy validator, ghi kết quả.
 
 - **Làm gì:**

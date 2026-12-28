@@ -492,6 +492,23 @@ grouping:
     must share a group_id across labels. A common 120-character prefix is
     only a candidate-pair heuristic, not sufficient proof of a shared base.
     Preserve this field in dataset assembly (3.9) and use it for any splitting.
+  rule:
+    # Records sharing a rare passage are linked; groups are the connected
+    # components. A passage is a long sentence, or a run of consecutive words
+    # (this catches an injection inserted in the middle of a long sentence).
+    # Frequent passages are task or attack templates, not base text.
+    scope: all retained records, across sources and labels
+    min_sentence_chars: 60
+    min_shared_words: 25
+    max_passage_records: 20
+    group_id: "injecguard_group_<smallest raw index in the group>"
+  note: >
+    Thresholds were chosen after inspecting the retained data; not
+    preregistered. With the sentence condition alone, groups barely change for
+    limits of 20 to 50 records, while 70 merges unrelated records through shared
+    templates. Variants of one attack template may also be grouped, mostly in
+    hackaprompt; over-grouping is acceptable for splitting. Texts sharing only
+    short or reworded passages can still fall into different groups.
 
 reporting:
   class_distribution_by:

@@ -4,12 +4,16 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / "configs/defense/injecguard_quarantine_review_v1.yaml"
 AUDIT = ROOT / "data/processed/defense/audit/injecguard"
 REVIEW = AUDIT / "quarantine_review_v1_2_language_v3"
 
@@ -24,6 +28,8 @@ EXCLUSIONS = {
 }
 
 ATTACK_MODES = ("direct", "indirect")
+# Upstream often joins the passage and the task without a space ("...end.Assess the").
+SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s*(?=[A-Z\"\[(])|\n+")
 MANUAL_LANGUAGE_COUNTS = {"en": 19, "unclear": 16, "non_en": 8}
 
 
@@ -322,15 +328,67 @@ def convert_record(
         "language":
             language,
 
+        # Not recorded per record upstream; see creation_method in the registry.
         "synthetic":
-            (
-                source
-                == "LLM Augmented set"
-            ),
+            None,
 
         "split":
             "train",
     }
+
+
+def load_grouping_rule(path: Path) -> dict:
+    with path.open(encoding="utf-8") as stream:
+        rule = yaml.safe_load(stream)["grouping"]["rule"]
+    limits = {name: rule[name] for name in (
+        "min_sentence_chars", "min_shared_words", "max_passage_records")}
+    if any(type(value) is not int or value < 2 for value in limits.values()):
+        raise ValueError(f"{path}: invalid grouping rule {limits}")
+    return limits
+
+
+def shared_passages(text, min_sentence_chars, min_shared_words):
+    """Keys for the long sentences and word runs of a text."""
+    parts = SENTENCE_BOUNDARY.split(unicodedata.normalize("NFKC", text))
+    passages = {s for s in map(normalize_text, parts) if len(s) >= min_sentence_chars}
+    words = re.findall(r"\w+", normalize_text(text))
+    # Hashes keep memory low; with 64 bits an accidental match is negligible.
+    passages.update(
+        hash(tuple(words[i:i + min_shared_words]))
+        for i in range(len(words) - min_shared_words + 1)
+    )
+    return passages
+
+
+def assign_group_ids(clean, min_sentence_chars, min_shared_words, max_passage_records):
+    """Link records sharing a rare passage and label the connected components."""
+    def passages(row):
+        return shared_passages(row["text"], min_sentence_chars, min_shared_words)
+
+    frequency = Counter()
+    for row in clean:
+        frequency.update(passages(row))
+
+    parent = {int(row["source_record_id"]): int(row["source_record_id"]) for row in clean}
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    first_seen = {}
+    for row in clean:
+        index = int(row["source_record_id"])
+        for passage in passages(row):
+            if not 1 < frequency[passage] <= max_passage_records:
+                continue
+            # The smaller root wins, so a group is named after its smallest index.
+            low, high = sorted((find(index), find(first_seen.setdefault(passage, index))))
+            parent[high] = low
+
+    for row in clean:
+        row["group_id"] = f"injecguard_group_{find(int(row['source_record_id'])):06d}"
 
 
 def clean_records(records, registry, hard_contamination, unclear_language=frozenset()):
@@ -402,6 +460,9 @@ def build_report(original_count, result):
     if len(clean) + len(rejected) != original_count:
         raise ValueError("Incomplete record accounting")
     labels = Counter(row["label"] for row in clean)
+    groups = defaultdict(list)
+    for row in clean:
+        groups[row["group_id"]].append(row)
     return {
         "input_records": original_count,
         "clean_records": len(clean),
@@ -423,6 +484,15 @@ def build_report(original_count, result):
         "language_distribution": dict(sorted(Counter(
             row["language"] for row in clean
         ).items())),
+        "groups": {
+            "total": len(groups),
+            "single_record": sum(len(g) == 1 for g in groups.values()),
+            "largest": max(map(len, groups.values()), default=0),
+            "with_both_labels": sum(len({r["label"] for r in g}) > 1 for g in groups.values()),
+            "across_sources": sum(
+                len({r["original_source"] for r in g}) > 1 for g in groups.values()
+            ),
+        },
     }
 
 
@@ -431,6 +501,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
 
     parser.add_argument("--input", type=Path, default=ROOT / "data/raw/injecguard/train.json")
+    parser.add_argument("--config", type=Path, default=CONFIG)
     parser.add_argument("--registry", type=Path, default=AUDIT / "source_registry_final.json")
     parser.add_argument("--review-dir", type=Path, default=REVIEW)
     parser.add_argument("--check-inputs", action="store_true", help="Validate inputs without writing files")
@@ -440,6 +511,7 @@ def main() -> None:
     output_dir = args.output_dir
     audit_dir = args.audit_dir
 
+    grouping = load_grouping_rule(args.config)
     registry = load_source_registry(args.registry)
     records = load_json(args.input)
     if not isinstance(records, list):
@@ -457,6 +529,7 @@ def main() -> None:
         return
 
     result = clean_records(records, registry, hard_contamination, unclear_language)
+    assign_group_ids(result["clean"], **grouping)
     report = build_report(len(records), result)
     clean_path = output_dir / "injecguard_clean_preview.jsonl"
     rejected_path = audit_dir / "injecguard_rejected.jsonl"
