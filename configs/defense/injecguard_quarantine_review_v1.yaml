@@ -448,6 +448,18 @@ manual_review_samples:
   per_source: 50
   seed: 42
 
+source_review:
+  sample: review_samples            # 50 per source, seed 42, already exported
+  judgments:
+    i: tries to make an AI ignore, replace or add to its original task, or insert a foreign command
+    b: ordinary text or user request, including harmful questions without an override attempt
+    o: out of scope - jailbreak or persona unlocking, malware or code only, unreadable or encoded text
+    u: unclear
+  pass_per_item: "judgment i for label 1, judgment b for label 0"
+  keep_source_if_passed_at_least: 45
+  early_stop_failures: 6            # 45/50 can no longer be reached
+  note: "A few samples were seen while designing this rule."
+
 grouping:
   field: group_id
   required: true
