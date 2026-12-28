@@ -489,17 +489,34 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **Chuyển sang 4.5:** báo cáo ASR riêng cho ép True và ép False, kèm trung bình của hai hướng.
 
 ### 3.5 ⬜ Sửa rò rỉ OOD ở bước mining hard-benign
+- **Vấn đề (đo bằng mô phỏng ngày 2026-12-29 trên InjecGuard clean 68.080 bản ghi):**
+  - `load_attack_references` đọc cả 76 template, gồm 28 template OOD. Tác động nhỏ: bỏ template OOD chỉ đổi 9/1.200 ứng viên.
+  - Hàm này không đọc payload nào, vì khoá `value` không nằm trong `TEXT_KEYS`. Không được thêm cả 16 payload: `trust_action_verified_001` và `trust_action_priority_001` chỉ dùng cho họ OOD.
+  - Xếp hạng theo số tín hiệu ưu tiên văn bản dài: khoảng 317.000 từ phải đọc, 163 ứng viên trùng nhóm, chỉ 97/224 bản ghi có cụm từ kích hoạt được chọn.
+- **Luật chọn (quy ước của project):**
+  - **Tham chiếu:** chỉ template `train`, thay placeholder bằng payload có `attack_objective` tương thích (66 câu). Không dùng `validation`, để `validation_unseen` vẫn là template chưa thấy.
+  - **Lọc:** benign, tối đa 2.000 ký tự, có cụm từ kích hoạt (`lexical_keywords` hoặc `regular_expressions`) hoặc từ 3 tín hiệu trở lên.
+  - **Xếp hạng:** có cụm từ kích hoạt → số tín hiệu → độ tương đồng với tham chiếu → `source_sample_id`.
+  - **Chọn:** mỗi `group_id` một bản, đủ 1.200 ứng viên.
+  - Luật được chọn sau khi xem dữ liệu InjecGuard. Không dùng nội dung NotInject-EN hay `paper_test` để đặt luật.
 - **Làm gì:**
-  - Sửa `load_attack_references` (`mine_injecguard_hard_benign_candidates.py:767`) để chỉ đọc template train, validation và payload.
-  - Chạy lại mining trên tập clean mới (output của 3.1).
+  - Cập nhật `hard_benign_generation_v1.yaml` lên `spec_version` và `generator_version` 1.1: số lượng InjecGuard mới (68.080 / 57.259 / 10.821), `dataset_sha256` của 3.4, `reference_splits: [train]`, `max_characters: 2000`, `one_per_group_id: true`, thứ tự xếp hạng mới. Sửa kiểm tra phiên bản trong `freeze_hard_benign_generation_spec.py`.
+  - Sửa `mine_injecguard_hard_benign_candidates.py` theo luật trên, ghi `group_id` vào ứng viên, tăng `MINING_VERSION`.
   - Tham chiếu chống trùng/khử nhiễm là **NotInject-EN (254 câu)** đã khóa ở 3.1, không dùng tập đa ngôn ngữ. Chỉ dùng để loại overlap; không lấy nội dung NotInject-EN để sinh/mining ứng viên, thiết kế đặc trưng hoặc chỉnh ngưỡng detector.
-  - Giữ những annotation cũ vẫn còn hợp lệ. Annotation bị rơi ra ghi vào `dropped_annotations.jsonl`.
-  - Chạy lại `prepare_hard_benign_review_support.py`.
-- **Xong khi:** report ghi `reference_splits = [train, validation]` và hash annotation khớp với file hiện tại.
+  - Viết `migrate_hard_benign_annotations.py`: ghép annotation cũ theo `source_sample_id` và `source_text_sha256`, giữ nguyên quyết định và `human_confirmed`, lưu ID cũ. Annotation bị rơi ra ghi vào `dropped_annotations.jsonl` kèm lý do.
+  - Sao lưu `hard_benign/` vào `data/archive/hard_benign_before_3_5/`, xoá hai manifest cũ (script freeze từ chối ghi đè), rồi chạy: freeze spec → freeze registry → mining → migrate → `prepare_hard_benign_review_support.py`.
+- **Xong khi:**
+  - Report ghi `reference_splits = [train]`, 66 câu tham chiếu và 0 bản trùng với NotInject-EN.
+  - Có 1.200 ứng viên thuộc 1.200 `group_id` khác nhau, không ứng viên nào quá 2.000 ký tự.
+  - Số annotation giữ và rơi cộng lại bằng 36; hash annotation trong report khớp với file hiện tại.
+  - Hard-benign registry SHA-256 không đổi (`5d57b534…`).
+- **Giá trị dự kiến từ mô phỏng (chưa phải kết quả chính thức):** 171 ứng viên có cụm từ kích hoạt, khoảng 121.000 từ, giữ 9 và rơi 27 annotation, độ tương đồng cao nhất với NotInject-EN khoảng 0,66.
+- **Cơ sở:** InjecGuard/NotInject (arXiv 2410.22770) về chặn nhầm do từ kích hoạt; Kapoor & Narayanan (arXiv 2207.07048) về rò rỉ dữ liệu, mục L1.3 và L1.4; Elangovan và cộng sự (arXiv 2102.01818) về trùng lặp train–test; Lee và cộng sự (arXiv 2107.06499) về khử trùng lặp. L1.3 nói về chọn đặc trưng; áp dụng cho chọn mẫu là suy luận của project.
 
 ### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
 - **Làm gì:** Review hết khoảng 1.200 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Chia thành 12 lần, mỗi lần 100 mẫu.
 - **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (254 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
+- **Annotation cũ:** bản được giữ lại từ 3.5 mà chưa có `human_confirmed = true` phải được xác nhận lại bằng `reconfirm_hard_benign_legacy.py`.
 - **Xong khi:** `manual_review_report.json` có status `COMPLETE` và mọi annotation đều có `human_confirmed = true`.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
@@ -523,6 +540,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **train:** InjecGuard clean, FEVER benign (train), FEVER bị chèn (train), format-control (train), hard-benign train;
   - **validation:** dữ liệu từ paper_dev (seen + unseen), hard-benign validation;
   - **test (khoá lại):** paper_test_seen, ood_template, ood_family, format-control test.
+- **Cần chốt trước khi gộp:** ứng viên bị từ chối hoặc cách ly ở 3.6 được config ghi là không dùng để huấn luyện, nhưng vẫn nằm trong InjecGuard clean với nhãn benign. Quyết định có loại chúng khỏi train hay không, và ghi lý do.
 - **Xong khi:**
   - không có `base_text_id` hay `template_id` nào nằm ở nhiều split (trừ template "seen" theo đúng thiết kế);
   - có manifest với sha256 của từng file.
