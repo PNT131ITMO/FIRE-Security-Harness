@@ -96,7 +96,7 @@ natural_mining:
     max_characters: 2000
     one_per_group_id: true
     deterministic: true
-    expected_candidates: 1200
+    expected_candidates: 171
 
     retrieval_signals:
       lexical_keywords: true
@@ -121,7 +121,7 @@ natural_mining:
 
   manual_review:
     review_all_candidates: true
-    expected_reviewed_records: 1200
+    expected_reviewed_records: 171
 
     allowed_statuses:
       - accepted
@@ -134,7 +134,7 @@ natural_mining:
     accepted_records:
       hard_benign: true
       output_as_view_only: true
-      maximum_records: 1200
+      maximum_records: 171
 
     rejected_records:
       hard_benign: false
@@ -285,8 +285,8 @@ output:
   manifest: data/processed/defense/hard_benign/manifest.json
 
 expected:
-  natural_candidates: 1200
-  natural_manual_reviews: 1200
+  natural_candidates: 171
+  natural_manual_reviews: 171
   synthetic_train: 6000
   synthetic_validation: 600
   synthetic_total: 6600

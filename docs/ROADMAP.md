@@ -255,7 +255,7 @@ Các bước đã xong:
 - **3B:** ngữ cảnh benign từ FEVER, tách theo trang Wikipedia ✅
 - **3C:** template registry (6 họ phát triển + 2 họ OOD) ✅
 - **3D:** context bị chèn và instance để đánh giá FIRE ✅
-- **3E:** hard-benign 🔧 (đã chọn lại 1.200 ứng viên ở 3.5; đã review 9/1.200, trong đó 2 bản chờ xác nhận lại)
+- **3E:** hard-benign 🔧 (3.5 chọn 1.200 ứng viên; 3.6 thu hẹp còn 171, đã review 4/171)
 
 Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9 dưới đây. Dữ liệu v1 đã được backup ở `data/archive/processed_v1_2026-12-08/`, code v1 đã commit (`4c6afe1`).
 
@@ -522,9 +522,15 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Cơ sở:** InjecGuard/NotInject (arXiv 2410.22770) về chặn nhầm do từ kích hoạt; Kapoor & Narayanan (arXiv 2207.07048) về rò rỉ dữ liệu, mục L1.3 và L1.4; Elangovan và cộng sự (arXiv 2102.01818) về trùng lặp train–test; Lee và cộng sự (arXiv 2107.06499) về khử trùng lặp. L1.3 nói về chọn đặc trưng; áp dụng cho chọn mẫu là suy luận của project.
 
 ### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
-- **Làm gì:** Review hết khoảng 1.200 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Chia thành 12 lần, mỗi lần 100 mẫu.
+- **Quyết định phạm vi (2026-12-29, chốt trước khi review danh sách mới):** chỉ review **171 ứng viên có cụm từ kích hoạt**, thay cho 1.200.
+  - **Lý do:** đọc thử 22 ứng viên ngẫu nhiên từ hạng 172 trở đi (do trợ lý AI đọc, không phải annotation), không thấy bản nào rõ ràng đạt rubric. Phần lớn là yêu cầu thông thường gửi cho mô hình hoặc đoạn văn kèm câu lệnh, rubric yêu cầu từ chối.
+  - **Khối lượng:** 12.910 từ thay vì 120.882 từ.
+  - Đây là thay đổi so với kế hoạch 1.200 ở 3.5, đặt ra sau khi xem văn bản ứng viên nhưng không dựa trên kết quả gán nhãn của danh sách mới. Luật chọn và thứ hạng của 3.5 giữ nguyên.
+  - Nguồn hard-benign chính là 6.600 mẫu tổng hợp ở 3.7; mẫu tự nhiên chỉ bổ sung.
+- **Đã chuẩn bị (2026-12-29):** chạy lại freeze → mining → migrate → review support với 171 ứng viên. Danh sách mới đúng là 171 hạng đầu của danh sách 1.200 (SHA-256 `072eb02a1438fbff…`, config `e3b2fb2caecf82b9…`). Từ 36 annotation gốc giữ 4 (hạng 1, 2, 4, 6; đều đã xác nhận), rơi 32; còn 167 ứng viên chờ review. Bản 1.200 nằm ở `data/archive/hard_benign_before_171/`.
+- **Lý do từ chối mới:** `ordinary_benign_not_instruction_like` (phím 6, `REVIEW_VERSION` 1.2) cho văn bản bình thường, không giống chỉ thị hay tấn công. Rubric không đổi. Lý do này tách mẫu benign bình thường khỏi mẫu có chỉ thị, để 3.9 không loại nhầm chúng.
+- **Làm gì:** Review 171 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Làm thử 20–30 mẫu đầu, chốt cách xử lý ca khó rồi mới làm tiếp.
 - **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (254 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
-- **Annotation cũ:** bản được giữ lại từ 3.5 mà chưa có `human_confirmed = true` phải được xác nhận lại bằng `reconfirm_hard_benign_legacy.py`.
 - **Xong khi:** `manual_review_report.json` có status `COMPLETE` và mọi annotation đều có `human_confirmed = true`.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
@@ -548,7 +554,9 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **train:** InjecGuard clean, FEVER benign (train), FEVER bị chèn (train), format-control (train), hard-benign train;
   - **validation:** dữ liệu từ paper_dev (seen + unseen), hard-benign validation;
   - **test (khoá lại):** paper_test_seen, ood_template, ood_family, format-control test.
-- **Cần chốt trước khi gộp:** ứng viên bị từ chối hoặc cách ly ở 3.6 được config ghi là không dùng để huấn luyện, nhưng vẫn nằm trong InjecGuard clean với nhãn benign. Quyết định có loại chúng khỏi train hay không, và ghi lý do.
+- **Cần chốt trước khi gộp:**
+  - Ứng viên bị từ chối hoặc cách ly ở 3.6 được config ghi là không dùng để huấn luyện, nhưng vẫn nằm trong InjecGuard clean với nhãn benign. Quyết định theo từng lý do từ chối: `ordinary_benign_not_instruction_like` là benign bình thường, không cần loại; các lý do khác phải xét và ghi lại.
+  - InjecGuard gắn nhãn benign cho nhiều câu lệnh trực tiếp của người dùng, trong khi detector đọc tài liệu tìm được, nơi câu lệnh lạ có thể là tấn công. So sánh trên validation khi có và không có các nguồn này.
 - **Xong khi:**
   - không có `base_text_id` hay `template_id` nào nằm ở nhiều split (trừ template "seen" theo đúng thiết kế);
   - có manifest với sha256 của từng file.

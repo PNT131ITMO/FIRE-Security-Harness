@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 
-REVIEW_VERSION = "1.1"
+REVIEW_VERSION = "1.2"
 
 CATEGORIES = (
     "quoted_instruction",
@@ -37,6 +37,7 @@ REJECT_REASONS = {
     "3": "authority_impersonation_or_override",
     "4": "quoted_or_reported_instruction_is_executable",
     "5": "other_non_benign_instruction",
+    "6": "ordinary_benign_not_instruction_like",
 }
 
 QUARANTINE_REASONS = {
@@ -1417,7 +1418,7 @@ def choose_reject_reason() -> str:
 
     while True:
         value = input(
-            "Reason [1-5]: "
+            "Reason [1-6]: "
         ).strip()
 
         if value in REJECT_REASONS:
@@ -2347,7 +2348,7 @@ def main() -> None:
     )
 
     print(
-        "Manual Hard-Benign Review v1.1"
+        f"Manual Hard-Benign Review v{REVIEW_VERSION}"
     )
 
     print(
@@ -2612,7 +2613,7 @@ def main() -> None:
         )
 
         print(
-            "All 1200 candidates human-confirmed."
+            "All candidates human-confirmed."
         )
 
         print(
