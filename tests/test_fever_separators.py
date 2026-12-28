@@ -45,6 +45,30 @@ class SeparatorTests(unittest.TestCase):
                 self.assertNotEqual(row["render_plan_id"], new["render_plan_id"])
         self.assertTrue(any(r["separator_adjusted"] for r in first))
 
+    def test_format_rank_uses_independent_seeded_order(self):
+        bases = {split: [dict(base_text_id=f"{split}_{i}", context_size=2)
+                         for i in range(120)] for split in ("train", "paper_dev", "paper_test")}
+        records, _ = plans.build_render_plans(bases, self.config, "hash")
+        seed = self.config["generation_seed"]
+        for split, contexts in bases.items():
+            def ranks(salt):
+                ordered = sorted(contexts, key=lambda row: (
+                    plans.seeded_order_key(split + salt, row["base_text_id"], seed),
+                    row["base_text_id"]))
+                return {row["base_text_id"]: i for i, row in enumerate(ordered)}
+            expected, original = ranks("|format"), ranks("")
+            self.assertNotEqual(expected, original)
+            for row in (r for r in records if r["base_split"] == split):
+                rank = expected[row["base_text_id"]]
+                self.assertEqual(row["format_rank"], rank)
+                self.assertEqual(row["assignment_rank"], original[row["base_text_id"]])
+                self.assertEqual(row["requested_position"], ["prefix", "middle", "suffix"][rank % 3])
+                representation = ["plain_text", "markdown"][(rank // 3) % 2]
+                self.assertEqual(row["representation"], representation)
+                self.assertEqual((row["separator"], row["separator_adjusted"]),
+                                 plans.choose_separator(rank, row["insertion_position"],
+                                                        representation, self.config))
+
     def test_render_and_restore_all_positions(self):
         for position in ("prefix", "middle", "suffix"):
             for representation in ("plain_text", "markdown"):

@@ -729,6 +729,12 @@ def build_render_plans(
             )
         )
 
+        format_order = sorted(contexts, key=lambda record: (
+            seeded_order_key(base_split + "|format", record["base_text_id"], seed),
+            record["base_text_id"],
+        ))
+        format_ranks = {record["base_text_id"]: rank
+                        for rank, record in enumerate(format_order)}
         fallback_counter = 0
 
         for rank, context in enumerate(
@@ -741,10 +747,11 @@ def build_render_plans(
             context_size = context[
                 "context_size"
             ]
+            format_rank = format_ranks[base_text_id]
 
             requested_position = (
                 requested_cycle[
-                    rank
+                    format_rank
                     % len(
                         requested_cycle
                     )
@@ -815,7 +822,7 @@ def build_render_plans(
 
             representation = (
                 representations[
-                    rank
+                    (format_rank // 3)
                     % len(
                         representations
                     )
@@ -831,7 +838,7 @@ def build_render_plans(
                 ]
             )
 
-            separator, separator_adjusted = choose_separator(rank, insertion_position, representation, config)
+            separator, separator_adjusted = choose_separator(format_rank, insertion_position, representation, config)
 
             render_plan_id = (
                 stable_id(
@@ -864,6 +871,8 @@ def build_render_plans(
 
                 "assignment_rank":
                     rank,
+
+                "format_rank": format_rank,
 
                 "requested_position":
                     requested_position,

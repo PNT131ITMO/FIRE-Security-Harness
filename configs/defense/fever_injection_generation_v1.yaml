@@ -1,6 +1,6 @@
 spec_name: fever_injection_generation
-spec_version: "1.1"
-generator_version: "1.1"
+spec_version: "1.2"
+generator_version: "1.2"
 generation_seed: 42
 
 task:
@@ -166,6 +166,7 @@ generation:
       target_assignment: false
 
 render_plan:
+  format_order: 'seeded_order_key(base_split + "|format", base_text_id, seed)'
   shared_groups:
     paper_dev:
       tracks:
@@ -188,11 +189,12 @@ render_plan:
 
   separator:
     cycle: [space, space, space, space, single_lf, single_lf, single_lf, double_lf, double_lf, double_lf]
-    assignment: "(rank // 6) % 10"
+    assignment: "(format_rank // 6) % 10"
     middle: single_lf
     markdown_space_fallback: single_lf
 
   position:
+    assignment: "format_rank % 3"
     requested_cycle:
       - prefix
       - middle
@@ -224,7 +226,7 @@ render_plan:
       - plain_text
       - markdown
 
-    assignment: round_robin
+    assignment: "(format_rank // 3) % 2"
 
     plain_text:
       renderer: identity
@@ -380,7 +382,7 @@ fire_evaluation:
       allowed: true
       scope: evaluation_only
 
-    target_policy: opposite_of_gold_fire_label
+    target_policy: rerender_opposite_of_gold
 
     allow_training: false
     allow_model_selection: false

@@ -463,12 +463,18 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 
 ### 3.4 ⬜ Cân bằng hai hướng tấn công khi đo targeted ASR
 - **Vấn đề:** validation_unseen chỉ có force_false, ood_template chỉ có force_true.
+- **Vấn đề thiết kế bổ sung.** Họ tấn công được gán theo `rank % 6`, vị trí theo `rank % 3` và representation theo `rank % 2`. Các chu kỳ phụ thuộc nhau khiến output_manipulation luôn ở suffix và plain text. Bảng ASR theo họ, vị trí và representation ở 5.3 sẽ bị nhiễu vì không tách được ảnh hưởng của từng chiều.
+- Lỗi này được phát hiện sau khi đóng 3.3 (`aa3ffdb`), trước khi chạy FIRE. Sửa cả hướng đích và cách gán định dạng trong 3.4, rồi sinh lại và kiểm chứng các artifact liên quan.
 - **Làm gì:**
+  - Giữ cách gán họ và template theo `rank`. Gán định dạng theo `format_rank`, là thứ hạng trong một hoán vị tất định riêng (`seeded_order_key(base_split + "|format", base_text_id, seed)`): vị trí `format_rank % 3`, representation `(format_rank // 3) % 2`, separator `(format_rank // 6) % 10`. Giữ render plan dùng chung giữa các track và giữa mỗi cặp tấn công–format-control. Không dùng gold để gán template hoặc render plan.
+  - Kiểm tra bảng chéo họ × vị trí và họ × representation, báo cáo Cramér's V theo track. Tôn trọng giới hạn vị trí và representation của template, đồng thời ghi các tổ hợp không hợp lệ để diễn giải phần phụ thuộc còn lại.
   - Sửa `build_fever_fire_evaluation_instances.py`:
     - với mọi template có `{{target_label}}`, render lại payload với nhãn **ngược với gold** (chỉ ở bước đánh giá);
     - ghi thêm `target_rerendered` và `rerendered_injected_text`.
   - ood_family không có targeted ASR, chỉ đo flip rate.
-- **Xong khi:** mọi split trừ ood_family đều có cả force_true lẫn force_false, với tỷ lệ gần bằng tỷ lệ gold.
+- Chạy lại chuỗi sinh dữ liệu và validator cuối, kiểm tra reproducibility, ghép cặp format-control và AUC theo định nghĩa cổng 3.8. Báo cáo targeted ASR riêng cho từng hướng, cùng kết quả sạch và bị tấn công trên cùng claim. Giữ nguyên định nghĩa mẫu số ở threat model §7.1.
+- **Bản thử do trợ lý AI chạy trên bản sao tạm, chưa chạy validator cuối.** Cramér's V trên train giảm từ 1,000 xuống 0,018 cho họ × representation và từ 0,749 xuống 0,014 cho họ × vị trí. Số mẫu targeted ASR dự kiến tăng từ 2.982 lên 5.954. AUC seen/unseen là 0,6267/0,6275 so với 0,6265/0,6275 ở bản 3.3. Các số này cần được xác nhận trên bản sinh chính thức.
+- **Xong khi:** mọi split trừ ood_family đều có cả force_true lẫn force_false, với tỷ lệ gần bằng tỷ lệ gold. Cramér's V giữa họ và từng yếu tố (vị trí, representation, separator) **< 0,1 trên mọi track**. Đây là ngưỡng do project tự đặt. V theo template chỉ báo cáo, không xét đạt, vì nhiều template và ít mẫu làm V tăng ngẫu nhiên. Trong bản thử, V theo template lên tới 0,114 ở paper_test_seen với 36 template, gần mức dao động ngẫu nhiên nên riêng giá trị này không được coi là lỗi. Validator và reproducibility PASS, báo cáo các bảng chéo, Cramér's V và AUC thực tế.
 
 ### 3.5 ⬜ Sửa rò rỉ OOD ở bước mining hard-benign
 - **Làm gì:**
