@@ -126,6 +126,14 @@ tracks:
     allow_threshold_tuning: false
     final_evaluation: true
 
+format_control:
+  label: benign
+  sentence_root: data/processed/defense/sources/fever/sentence_level
+  output_dir: data/processed/defense/injected/fever/format_control
+  candidates: 50
+  distance_weights: {characters: 0.16666666666666666, words: 1.0, commas: 4.0}
+  expected_total: 47799
+
 generation:
   context_samples_per_track_and_base: 1
 
