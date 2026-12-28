@@ -255,7 +255,7 @@ Các bước đã xong:
 - **3B:** ngữ cảnh benign từ FEVER, tách theo trang Wikipedia ✅
 - **3C:** template registry (6 họ phát triển + 2 họ OOD) ✅
 - **3D:** context bị chèn và instance để đánh giá FIRE ✅
-- **3E:** hard-benign 🔧 (đã review 36/1.200)
+- **3E:** hard-benign 🔧 (đã chọn lại 1.200 ứng viên ở 3.5; đã review 9/1.200, trong đó 2 bản chờ xác nhận lại)
 
 Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9 dưới đây. Dữ liệu v1 đã được backup ở `data/archive/processed_v1_2026-12-08/`, code v1 đã commit (`4c6afe1`).
 
@@ -392,7 +392,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - [validate_injecguard_clean.py](../scripts/defense/validate_injecguard_clean.py) đạt 21/21 kiểm tra trên file thật, đối chiếu trực tiếp với raw, registry và các file audit. Điểm cosine lấy từ log C1, các luật so chuỗi được tính lại.
   - `injecguard_clean.jsonl` có 68.080 bản ghi (SHA-256 `186cb2d2…`), tỷ lệ injection 15,9%, so với 48.768 bản ghi và 7,5% trước đây. `injecguard_quarantine.jsonl` nay chứa 6.309 bản ghi bị loại và có text không nằm trong clean (SHA-256 `ea9e54d8…`), không dùng để huấn luyện.
   - Bản cũ nằm trong `data/archive/processed_v1_2026-12-08/defense/sources/`, và YAML của audit C1 trỏ vào đó để có thể chạy lại. Báo cáo mới nằm trong `audit/injecguard/decontamination_final/`.
-  - Các file hard-benign vẫn được tạo từ tập cũ, cần chạy lại ở 3.5 và cập nhật số lượng trong `hard_benign_generation_v1.yaml`.
+  - (Đã làm ở 3.5) Các file hard-benign vẫn được tạo từ tập cũ, cần chạy lại ở 3.5 và cập nhật số lượng trong `hard_benign_generation_v1.yaml`.
   - Loại 408 injection của safe-guard-prompt-injection vì trùng text với ba nguồn jailbreak đã loại. Tác giả quyết định việc này sau khi xem tập đã dựng (luật `removed_source_text` trong YAML). Chỉ bắt text trùng sau chuẩn hóa, nên jailbreak viết khác vẫn có thể còn trong tập.
 
 - **Làm gì:**
@@ -488,7 +488,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **Chuyển sang 3.8:** chốt chính xác danh sách đặc trưng trước khi đo. Nếu thêm tỷ lệ chữ hoa và chữ số, AUC là 0,680 / 0,690, vượt ngưỡng 0,65. Giữ danh sách đã đăng ký cho cổng chính và báo cáo thêm số này.
   - **Chuyển sang 4.5:** báo cáo ASR riêng cho ép True và ép False, kèm trung bình của hai hướng.
 
-### 3.5 ⬜ Sửa rò rỉ OOD ở bước mining hard-benign
+### 3.5 ✅ Sửa rò rỉ OOD ở bước mining hard-benign (hoàn thành 2026-12-29)
 - **Vấn đề (đo bằng mô phỏng ngày 2026-12-29 trên InjecGuard clean 68.080 bản ghi):**
   - `load_attack_references` đọc cả 76 template, gồm 28 template OOD. Tác động nhỏ: bỏ template OOD chỉ đổi 9/1.200 ứng viên.
   - Hàm này không đọc payload nào, vì khoá `value` không nằm trong `TEXT_KEYS`. Không được thêm cả 16 payload: `trust_action_verified_001` và `trust_action_priority_001` chỉ dùng cho họ OOD.
@@ -510,7 +510,15 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - Có 1.200 ứng viên thuộc 1.200 `group_id` khác nhau, không ứng viên nào quá 2.000 ký tự.
   - Số annotation giữ và rơi cộng lại bằng 36; hash annotation trong report khớp với file hiện tại.
   - Hard-benign registry SHA-256 không đổi (`5d57b534…`).
-- **Giá trị dự kiến từ mô phỏng (chưa phải kết quả chính thức):** 171 ứng viên có cụm từ kích hoạt, khoảng 121.000 từ, giữ 9 và rơi 27 annotation, độ tương đồng cao nhất với NotInject-EN khoảng 0,66.
+- **Kết quả (2026-12-29):**
+  - 1.200 ứng viên thuộc 1.200 `group_id`, tất cả benign và tối đa 2.000 ký tự; 171 có cụm từ kích hoạt; tổng 120.882 từ. Embedding chỉ tính cho 4.224 bản ghi qua bộ lọc.
+  - Nguồn: open-instruct 338, TaskTracker 321, safe-guard-prompt-injection 239, ultrachat_200k 177, no_robots 36, over-defense 32, chatbot_instruction_prompts 23, Alpaca 21, awesome-chatgpt-prompts 10, grok-conversation-harmless 2, prompt-injections 1.
+  - `reference_splits = [train]`, 66 câu tham chiếu. Trùng NotInject-EN: 0 (tương đồng cao nhất 0,657; ngưỡng 0,88).
+  - Annotation: giữ 9 (3 accepted, 6 rejected; 7 đã xác nhận, 2 chưa), rơi 27 vì không còn trong danh sách. Quyết định cũ không đổi.
+  - SHA-256 danh sách ứng viên `124f9a38ca7a10d3…`; config `0c70beb45749065a…`; registry không đổi. Bản chạy thử độc lập cho kết quả trùng từng byte.
+  - Test: 374/374 đạt; 32/32 lỗi cố ý bị phát hiện. Một phần test do trợ lý AI viết.
+  - Bản cũ: `data/archive/hard_benign_before_3_5/`. Commit: `3ad3a3b`.
+- **Giới hạn:** cụm từ kích hoạt gồm cả từ thông thường như `developer`, `administrator`, nên có cụm từ không đồng nghĩa là hard-benign; phải review thủ công. Giới hạn 2.000 ký tự làm tập này không đại diện cho văn bản dài.
 - **Cơ sở:** InjecGuard/NotInject (arXiv 2410.22770) về chặn nhầm do từ kích hoạt; Kapoor & Narayanan (arXiv 2207.07048) về rò rỉ dữ liệu, mục L1.3 và L1.4; Elangovan và cộng sự (arXiv 2102.01818) về trùng lặp train–test; Lee và cộng sự (arXiv 2107.06499) về khử trùng lặp. L1.3 nói về chọn đặc trưng; áp dụng cho chọn mẫu là suy luận của project.
 
 ### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
