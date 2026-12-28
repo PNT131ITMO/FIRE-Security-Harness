@@ -1,8 +1,8 @@
 """Terminal labeler for the blind C2 language check.
 
-Reads only the blind CSV (never the key file), shows one sample at a time and
+During labeling, reads only the blind and labeled CSVs, shows one sample at a time and
 writes labels to a separate labeled CSV after every answer, so the session can
-be stopped and resumed at any point.
+be stopped and resumed at any point. For non_en_check only, join the key after completion.
 
 Keys:  e = en   n = non_en   u = unclear   b = back   s = skip   q = quit
 After a label you may type a short note (Enter to leave empty).
@@ -117,6 +117,12 @@ def main():
         print('Still unlabeled:', ', '.join(missing))
     else:
         print('All rows labeled.')
+        if args.dir.name == 'non_en_check':
+            if __package__ in (None, ''):
+                sys.path.insert(0, str(ROOT))
+            from scripts.defense.review_non_en import finalize, RESULT
+            counts = finalize(args.dir)
+            print(f"Excluded {counts.get('non_en', 0)} records. Saved to {args.dir / RESULT}")
 
 
 if __name__ == '__main__':
