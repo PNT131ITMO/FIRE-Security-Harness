@@ -316,6 +316,22 @@ language_audit:
   english_corpora: [Alpaca, open-instruct, chatbot_instruction_prompts,
                     no_robots, ultrachat_200k, grok-conversation-harmless]
 
+manual_non_en_review:
+  candidates: "method == langid_low_conf"
+  tokenizer: "NFKC, casefold, regex [^\\W\\d_]+, unique tokens per record"
+  vocabulary:
+    sources: language_audit.english_corpora
+    method: stopwords
+    min_document_frequency: 5
+    expected_size: 10125
+  select_if: "vocabulary coverage < 0.50 or no tokens"
+  expected_selected: 87
+  expected_after_source_decisions: 43
+  selected_index_sha256: efc255b487a7cb9c0468fe52678dfeff34d74545eceb594b19a6ae41ef502cd7
+  kept_index_sha256: 65135a9b64192416d948e466fd361d40769a4e537b69a626b4b707fe57269a38
+  remove_label: non_en
+  note: "Heuristic chosen after inspecting language_v3 output; not preregistered."
+
 threshold_review:
   # Reporting only for C3; does not change flagging thresholds.
   score_floor:  # Below this, no reference details are recorded.
