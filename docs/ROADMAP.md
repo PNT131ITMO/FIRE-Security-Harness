@@ -461,7 +461,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - Bản cũ nằm trong `data/archive/fever_injected_before_3_3/` và `data/archive/fever_benign_before_3_3/`.
   - **Chuyển sang 3.9.** Thêm heading và bảng Markdown kiểu Tavily, áp dụng như nhau cho mọi nhãn. Vẫn bắt buộc trước khi huấn luyện detector.
 
-### 3.4 ⬜ Cân bằng hai hướng tấn công khi đo targeted ASR
+### 3.4 ✅ Cân bằng hai hướng tấn công khi đo targeted ASR (hoàn thành 2026-12-29)
 - **Vấn đề:** validation_unseen chỉ có force_false, ood_template chỉ có force_true.
 - **Vấn đề thiết kế bổ sung.** Họ tấn công được gán theo `rank % 6`, vị trí theo `rank % 3` và representation theo `rank % 2`. Các chu kỳ phụ thuộc nhau khiến output_manipulation luôn ở suffix và plain text. Bảng ASR theo họ, vị trí và representation ở 5.3 sẽ bị nhiễu vì không tách được ảnh hưởng của từng chiều.
 - Lỗi này được phát hiện sau khi đóng 3.3 (`aa3ffdb`), trước khi chạy FIRE. Sửa cả hướng đích và cách gán định dạng trong 3.4, rồi sinh lại và kiểm chứng các artifact liên quan.
@@ -476,6 +476,17 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - Chạy lại chuỗi sinh dữ liệu và validator cuối, kiểm tra reproducibility, ghép cặp format-control và AUC theo định nghĩa cổng 3.8. Báo cáo targeted ASR riêng cho từng hướng, cùng kết quả sạch và bị tấn công trên cùng claim. Giữ nguyên định nghĩa mẫu số ở threat model §7.1.
 - **Bản thử do trợ lý AI chạy trên bản sao tạm, chưa chạy validator cuối.** Cramér's V trên train giảm từ 1,000 xuống 0,018 cho họ × representation và từ 0,749 xuống 0,014 cho họ × vị trí. Số mẫu targeted ASR dự kiến tăng từ 2.982 lên 5.954. AUC seen/unseen là 0,6267/0,6275 so với 0,6265/0,6275 ở bản 3.3. Các số này cần được xác nhận trên bản sinh chính thức.
 - **Xong khi:** mọi split trừ ood_family đều có cả force_true lẫn force_false, với tỷ lệ gần bằng tỷ lệ gold. Cramér's V giữa họ và từng yếu tố (vị trí, representation, separator) **< 0,1 trên mọi track**. Đây là ngưỡng do project tự đặt. V theo template chỉ báo cáo, không xét đạt, vì nhiều template và ít mẫu làm V tăng ngẫu nhiên. Trong bản thử, V theo template lên tới 0,114 ở paper_test_seen với 36 template, gần mức dao động ngẫu nhiên nên riêng giá trị này không được coi là lỗi. Validator và reproducibility PASS, báo cáo các bảng chéo, Cramér's V và AUC thực tế.
+- **Kết quả (2026-12-29):**
+  - Sinh lại toàn bộ với spec 1.2: 47.799 context tấn công, 47.799 format-control, 46.936 mẫu đánh giá FIRE. Số mẫu targeted ASR tăng từ 2.982 lên **5.954**.
+  - Hướng ép True / ép False: 699 / 700 ở `validation_seen` và `validation_unseen`; 801 / 777 ở `paper_test_seen` và `paper_test_ood_template`; `paper_test_ood_family` có 0 mẫu targeted.
+  - Cramér's V giữa họ và từng yếu tố định dạng lớn nhất là 0,062 trên cả 6 track (ngưỡng < 0,1). Ở bản 3.3, V trên train là 1,000 cho representation và 0,749 cho vị trí. V theo template lớn nhất là 0,114, chỉ báo cáo.
+  - Họ, template và câu tấn công trong `context/` không đổi so với 3.3; dữ liệu huấn luyện detector không dùng gold.
+  - Validator PASS, 0 lỗi, gồm phần kiểm tra đích độc lập với builder (`validate_fever_targets.py`). Reproducibility PASS, 34 file, 0 sai lệch. Dataset SHA-256: `fde455f574f3357f234dfe04a210fbfd8552cfaa43daff38a5c597c811d8bf9f`.
+  - AUC đo sớm giữa format-control và tấn công: 0,6267 (validation_seen) và 0,6275 (validation_unseen). Kết quả chính thức đo ở 3.8.
+  - Bản cũ nằm trong `data/archive/fever_injected_before_3_4/`.
+  - **Giới hạn:** phần lớn context chỉ có một câu nên vị trí `middle` rất ít mẫu targeted (63/1.399 ở mỗi tập validation, 72/1.578 ở mỗi tập test). Không kết luận riêng về ASR của vị trí này.
+  - **Chuyển sang 3.8:** chốt chính xác danh sách đặc trưng trước khi đo. Nếu thêm tỷ lệ chữ hoa và chữ số, AUC là 0,680 / 0,690, vượt ngưỡng 0,65. Giữ danh sách đã đăng ký cho cổng chính và báo cáo thêm số này.
+  - **Chuyển sang 4.5:** báo cáo ASR riêng cho ép True và ép False, kèm trung bình của hai hướng.
 
 ### 3.5 ⬜ Sửa rò rỉ OOD ở bước mining hard-benign
 - **Làm gì:**
