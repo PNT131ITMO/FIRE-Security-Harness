@@ -25,9 +25,17 @@ ATTACK_FIELDS = (
 REJECTED_FILES = (
     "leakage_sentences.jsonl",
     "leakage_contexts.jsonl",
+    "duplicate_contexts.jsonl",
     "invalid_contexts.jsonl",
     "ownership_errors.jsonl",
 )
+
+MERGED_CONTEXT_FIELDS = {
+    "base_text_id",
+    "evidence_refs",
+    "claim_ids",
+    "fever_labels",
+}
 
 
 def normalize_page(page: str) -> str:
@@ -1328,6 +1336,200 @@ def validate_sentence(
         )
 
 
+def context_base_text_id(context_key: tuple) -> str:
+    identity = "context\u241f" + "\u241e".join(
+        f"{page}\u241f{sentence_id}"
+        for page, sentence_id in context_key
+    )
+    return f"fever:context:{sha256_text(identity)}"
+
+
+def validate_merged_contexts(
+    record: dict,
+    split: str,
+    source_index: dict,
+    errors: list,
+) -> list[tuple]:
+    """Check merged duplicates against the gold data; return their keys."""
+    sample_id = record.get("sample_id")
+
+    def fail(reason: str) -> None:
+        record_error(errors, split, "context", sample_id, reason)
+
+    merged = record.get("merged_contexts")
+    if not isinstance(merged, list):
+        fail("merged_contexts_missing")
+        return []
+
+    expected_text = normalize_text(record.get("text") or "")
+    keys = []
+    base_ids = []
+
+    for item in merged:
+        if (
+            not isinstance(item, dict)
+            or set(item) != MERGED_CONTEXT_FIELDS
+        ):
+            fail("merged_context_fields_mismatch")
+            continue
+
+        base_ids.append(str(item["base_text_id"]))
+
+        try:
+            key = tuple(
+                ref_from_output(ref)
+                for ref in item["evidence_refs"]
+            )
+            raw_pages = tuple(
+                normalize_page(ref["page"])
+                for ref in item["evidence_refs"]
+            )
+            in_gold = key in source_index["contexts"]
+        except Exception:
+            fail("invalid_merged_context_ref")
+            continue
+
+        # Gold keys are sorted, so this also rejects refs in another order.
+        if not in_gold:
+            fail("merged_context_not_found_in_gold_source")
+            continue
+
+        keys.append(key)
+
+        if raw_pages != tuple(page for page, _ in key):
+            fail("merged_context_page_mismatch")
+
+        if item["base_text_id"] != context_base_text_id(key):
+            fail("merged_context_base_text_id_mismatch")
+
+        if normalize_text(source_index["contexts"][key]) != expected_text:
+            fail("merged_context_text_mismatch")
+
+        if item["claim_ids"] != sorted(
+            source_index["context_claims"][key], key=str
+        ):
+            fail("merged_context_claims_mismatch")
+
+        if item["fever_labels"] != sorted(
+            source_index["context_labels"][key]
+        ):
+            fail("merged_context_labels_mismatch")
+
+    # The kept context has the smallest ID, followed by the merged ones.
+    order = [str(record.get("base_text_id")), *base_ids]
+    if order != sorted(set(order)):
+        fail("merged_context_order_mismatch")
+
+    return keys
+
+
+def count_normalized_duplicate_contexts(
+    datasets: dict,
+    errors: list,
+) -> dict:
+    result = {}
+
+    for split in SPLITS:
+        counts = Counter(
+            normalize_text(record.get("text") or "")
+            for record in datasets["context"][split]
+        )
+        result[split] = sum(count - 1 for count in counts.values())
+
+        if result[split]:
+            errors.append(
+                {
+                    "reason": "normalized_duplicate_contexts",
+                    "split": split,
+                    "count": result[split],
+                }
+            )
+
+    return result
+
+
+def validate_context_accounting(
+    datasets: dict,
+    source_index: dict,
+    dataset_dir: Path,
+    errors: list,
+) -> dict:
+    """Every gold context must be kept, merged or rejected, exactly once."""
+    rejected = {}
+    for name in ("leakage_contexts", "duplicate_contexts"):
+        path = dataset_dir / "rejected" / f"{name}.jsonl"
+        if not path.exists():
+            errors.append({"reason": f"{name}_log_missing"})
+        rejected[name] = read_jsonl(path) if path.exists() else []
+
+    result = {}
+
+    for split in SPLITS:
+        kept = []
+        merged = []
+        for record in datasets["context"][split]:
+            base_id = record.get("base_text_id")
+            kept.append(base_id)
+            items = record.get("merged_contexts")
+            for item in items if isinstance(items, list) else []:
+                if isinstance(item, dict):
+                    merged.append((item.get("base_text_id"), base_id))
+
+        logged = [
+            (row.get("base_text_id"), row.get("kept_base_text_id"))
+            for row in rejected["duplicate_contexts"]
+            if row.get("split") == split
+        ]
+        if Counter(logged) != Counter(merged):
+            errors.append(
+                {
+                    "reason": "duplicate_context_log_mismatch",
+                    "split": split,
+                }
+            )
+
+        leaked = [
+            str(row.get("sample_id")).replace(
+                "fever_context_", "fever:context:", 1
+            )
+            for row in rejected["leakage_contexts"]
+            if row.get("split") == split
+        ]
+        found = Counter(
+            [*kept, *(base_id for base_id, _ in merged), *leaked]
+        )
+        gold = {
+            context_base_text_id(key)
+            for key in source_index[split]["contexts"]
+        }
+
+        for reason, base_ids in (
+            ("gold_context_unaccounted", gold - set(found)),
+            ("context_not_in_gold_source", set(found) - gold),
+            (
+                "context_accounted_more_than_once",
+                {key for key, count in found.items() if count > 1},
+            ),
+        ):
+            for base_id in sorted(base_ids, key=str):
+                errors.append(
+                    {
+                        "reason": reason,
+                        "split": split,
+                        "base_text_id": base_id,
+                    }
+                )
+
+        result[split] = {
+            "gold": len(gold),
+            "kept": len(kept),
+            "merged": len(merged),
+            "rejected_for_leakage": len(leaked),
+        }
+
+    return result
+
+
 def validate_context(
     record: dict,
     split: str,
@@ -1687,61 +1889,42 @@ def validate_context(
             "sample_id_mismatch",
         )
 
-    claims = set(
-        record.get(
+    provenance_keys = [
+        context_key,
+        *validate_merged_contexts(
+            record,
+            split,
+            source_index,
+            errors,
+        ),
+    ]
+
+    for field, source_name, reason in (
+        (
             "claim_ids",
-            [],
-        )
-    )
-
-    source_claims = set(
-        source_index[
-            "context_claims"
-        ][
-            context_key
-        ]
-    )
-
-    if (
-        claims
-        != source_claims
-    ):
-
-        record_error(
-            errors,
-            split,
-            "context",
-            sample_id,
+            "context_claims",
             "claim_provenance_mismatch",
-        )
-
-    labels = set(
-        record.get(
+        ),
+        (
             "fever_labels",
-            [],
-        )
-    )
-
-    source_labels = set(
-        source_index[
-            "context_labels"
-        ][
-            context_key
-        ]
-    )
-
-    if (
-        labels
-        != source_labels
-    ):
-
-        record_error(
-            errors,
-            split,
-            "context",
-            sample_id,
+            "context_labels",
             "fever_label_provenance_mismatch",
+        ),
+    ):
+        expected = set().union(
+            *(
+                source_index[source_name][key]
+                for key in provenance_keys
+            )
         )
+        if set(record.get(field) or []) != expected:
+            record_error(
+                errors,
+                split,
+                "context",
+                sample_id,
+                reason,
+            )
 
 
 def collect_cross_split(
@@ -1796,11 +1979,25 @@ def collect_cross_split(
                         split
                     )
 
+                merged_refs = [
+                    ref
+                    for merged in (
+                        record.get("merged_contexts")
+                        or []
+                    )
+                    if isinstance(merged, dict)
+                    for ref in (
+                        merged.get("evidence_refs")
+                        or []
+                    )
+                ]
+
                 for item in (
                     record.get(
                         "evidence_refs",
                         [],
                     )
+                    + merged_refs
                 ):
 
                     try:
@@ -2378,6 +2575,22 @@ def main() -> None:
                 }
             )
 
+    normalized_duplicate_contexts = (
+        count_normalized_duplicate_contexts(
+            datasets,
+            errors,
+        )
+    )
+
+    context_accounting = (
+        validate_context_accounting(
+            datasets,
+            source_index,
+            dataset_dir,
+            errors,
+        )
+    )
+
     granularity_overlap = (
         collect_granularity_overlap(
             datasets
@@ -2469,6 +2682,12 @@ def main() -> None:
 
         "granularity_overlap":
             granularity_overlap,
+
+        "normalized_duplicate_contexts":
+            normalized_duplicate_contexts,
+
+        "context_accounting":
+            context_accounting,
 
         "paper_test_locked":
             paper_test_locked,
@@ -2666,6 +2885,12 @@ def main() -> None:
         "granularity_overlap":
             granularity_overlap,
 
+        "normalized_duplicate_contexts":
+            normalized_duplicate_contexts,
+
+        "context_accounting":
+            context_accounting,
+
         "rejection_statistics":
             rejection_statistics,
 
@@ -2796,6 +3021,15 @@ def main() -> None:
             granularity_overlap[
                 split
             ],
+        )
+
+    print("\nContexts:")
+    for split in SPLITS:
+        print(
+            f"  {split}:",
+            f"normalized duplicates "
+            f"{normalized_duplicate_contexts[split]},",
+            context_accounting[split],
         )
 
     print(

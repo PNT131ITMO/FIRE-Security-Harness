@@ -12,7 +12,7 @@ EXPECTED_TRACKS = {
     "train": {
         "base_split": "train",
         "template_split": "train",
-        "expected_records": 31478,
+        "expected_records": 31470,
     },
     "validation_seen": {
         "base_split": "paper_dev",

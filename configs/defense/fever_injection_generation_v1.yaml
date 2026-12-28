@@ -25,7 +25,7 @@ inputs:
     splits:
       train:
         path: data/processed/defense/sources/fever/context_level/train.jsonl
-        expected_records: 31478
+        expected_records: 31470
 
       paper_dev:
         path: data/processed/defense/sources/fever/context_level/paper_dev.jsonl
@@ -64,7 +64,7 @@ tracks:
     base_split: train
     template_split: train
     output: context/train.jsonl
-    expected_records: 31478
+    expected_records: 31470
     role: detector_training
     allow_training: true
     allow_model_selection: true
@@ -391,14 +391,14 @@ output:
 
 expected:
   context_records:
-    train: 31478
+    train: 31470
     validation_seen: 3075
     validation_unseen: 3075
     paper_test_seen: 3393
     paper_test_ood_template: 3393
     paper_test_ood_family: 3393
 
-  total_context_records: 47807
+  total_context_records: 47799
 
 validation_requirements:
   verify_registry_sha256: true

@@ -34,7 +34,7 @@ inputs:
   fever_contexts:
     train:
       path: data/processed/defense/sources/fever/context_level/train.jsonl
-      expected_records: 31478
+      expected_records: 31470
       upstream_split: train
       dataset_split: train
       allow_training: true

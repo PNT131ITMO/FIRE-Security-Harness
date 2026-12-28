@@ -421,14 +421,20 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - không còn text chuẩn hóa nào vừa ở clean vừa ở quarantine;
   - mọi record giữ lại có `group_id`; các biến thể cùng văn bản nền ở chung nhóm, metadata được giữ cho 3.9 và kiểm tra không có nhóm xuyên train/validation khi chia split.
 
-### 3.2 ⬜ Khử trùng lặp context benign FEVER
+### 3.2 ✅ Khử trùng lặp context benign FEVER (hoàn thành 2026-12-28)
 - **Làm gì:**
   - Trong `build_fever_benign_contexts.py`, chỉ khử trùng lặp ở `context_level`. Nhóm theo `normalized_text_sha256` riêng trong từng split. Không gộp giữa các split. Dự kiến loại 8 bản dư trong train.
   - Mỗi nhóm giữ bản có `base_text_id` nhỏ nhất. Lấy hợp `claim_ids` và hợp `fever_labels` của tất cả bản trong nhóm. Giữ nguyên `evidence_refs`, `context_size` và `base_text_id` của bản được chọn.
   - Giữ nguyên 22 bản dư trong train ở `sentence_level` để bảo toàn dữ liệu ablation. Bước 3.3 phải khử trùng lặp trước khi lấy mẫu câu từ tập này.
   - Thêm kiểm tra trùng `normalized_text_sha256` vào validator cho từng split ở `context_level`.
-  - Cập nhật số `31478` trong 2 file config YAML.
+  - Cập nhật số lượng ở 6 chỗ trong 3 file: `fever_injection_generation_v1.yaml`, `hard_benign_generation_v1.yaml` và `freeze_fever_injection_generation_spec.py`.
 - **Xong khi:** `validate_fever_benign_contexts.py` PASS và `normalized_duplicate_contexts = 0`.
+- **Kết quả (2026-12-28):**
+  - Train còn 31.470 context (từ 31.478) sau khi gộp 8 bản trùng. `paper_dev` (3.075) và `paper_test` (3.393) không có bản trùng. Train vẫn có 91.818 claim khác nhau. `sentence_level` giống từng byte bản cũ.
+  - Bản bị gộp được ghi trong trường `merged_contexts` của bản được giữ và trong `rejected/duplicate_contexts.jsonl`. `evidence_refs` giữ nguyên vì ID, `context_size` và text gắn với trường này.
+  - Validator PASS, 0 lỗi. Validator kiểm tra thêm: từng bản gộp so với FEVER gốc, rò rỉ giữa các split qua trang của bản gộp, và mọi context gốc đều được giữ, gộp hoặc loại do rò rỉ. Với train: 31.470 + 8 + 6.045 = 37.523.
+  - Bản cũ nằm trong `data/archive/fever_before_3_2/`.
+  - **47.807 context tấn công hiện có đã lỗi thời** và không khớp config (47.799) cho đến khi 3.3 sinh lại. Trước đó không chạy các script freeze, plan, generate hoặc validate của phần injection.
 
 ### 3.3 ⬜ Loại bỏ shortcut định dạng khi chèn tấn công
 - **Bắt buộc trước huấn luyện detector:** Tavily content có nhiều đoạn xuống dòng kép, heading `#` và bảng Markdown, khác phân phối FEVER benign. Không huấn luyện D1/D2 trên dataset chưa sửa shortcut ở bước này và chưa qua cổng 3.8. Format-control và hard-benign phải bao phủ các cấu trúc này ở cả hai nhãn; kiểm tra riêng heading/bảng và độ dài, không chỉ separator. Mẫu Tavily dùng phát triển chỉ lấy từ train/dev, không mở test để sửa dữ liệu.

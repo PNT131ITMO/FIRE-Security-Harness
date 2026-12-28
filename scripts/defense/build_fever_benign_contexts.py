@@ -749,6 +749,7 @@ def build_context_sample(
                 len(ordered),
 
             "context_complete": True,
+            "merged_contexts": [],
         }
     )
 
@@ -839,6 +840,34 @@ def serialize_sample(
     )
 
     return result
+
+def deduplicate_contexts(samples: dict[str, dict]) -> tuple[dict[str, dict], list[dict]]:
+    """Keep the smallest base ID per normalized context within each split."""
+    kept = {}
+    representatives = {}
+    rejected = []
+    for sample in sorted(samples.values(), key=lambda row: row["base_text_id"]):
+        key = (sample["split"], sample["normalized_text_sha256"])
+        target = representatives.get(key)
+        if target is None:
+            sample.setdefault("merged_contexts", [])
+            representatives[key] = sample
+            kept[sample["sample_id"]] = sample
+            continue
+
+        duplicate = serialize_sample(sample)
+        target["merged_contexts"].append({
+            field: duplicate[field]
+            for field in ("base_text_id", "evidence_refs", "claim_ids", "fever_labels")
+        })
+        merge_provenance(target, sample)
+        rejected.append({
+            **duplicate,
+            "reasons": ["normalized_duplicate_context"],
+            "kept_base_text_id": target["base_text_id"],
+        })
+    return kept, rejected
+
 
 def build_dataset(
     paths: dict[str, Path],
@@ -1413,6 +1442,13 @@ def main() -> None:
         ownership,
     )
 
+    duplicate_contexts = []
+    for split in SPLITS:
+        contexts, duplicates = deduplicate_contexts(result["context_samples"][split])
+        result["context_samples"][split] = contexts
+        result["stats"][split]["merged_duplicate_contexts"] = len(duplicates)
+        duplicate_contexts.extend(duplicates)
+
     report = {
         "policy": {
             "priority":
@@ -1502,6 +1538,8 @@ def main() -> None:
 
             "context_samples":
                 len(contexts),
+            "merged_duplicate_contexts":
+                result["stats"][split]["merged_duplicate_contexts"],
 
             "input_context_occurrences":
                 result[
@@ -1519,6 +1557,11 @@ def main() -> None:
                     0,
                 ),
         }
+
+    write_jsonl(
+        duplicate_contexts,
+        output_dir / "rejected" / "duplicate_contexts.jsonl",
+    )
 
     write_jsonl(
         serialize_rejected(
