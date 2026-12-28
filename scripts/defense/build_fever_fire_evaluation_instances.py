@@ -7,6 +7,12 @@ from collections import Counter
 from pathlib import Path
 
 import yaml
+from copy import deepcopy
+
+if __package__:
+    from . import generate_fever_injected_contexts as gen
+else:
+    import generate_fever_injected_contexts as gen
 
 
 EVAL_TRACKS = (
@@ -648,6 +654,41 @@ def validate_context_claim_provenance(
         )
 
 
+def rerender_target(context, gold, clean_text, templates, payloads):
+    """Return a claim-specific copy, never mutate detector-training contexts."""
+    template = templates[context["template_id"]]
+    result = deepcopy(context)
+    if "{{target_label}}" not in template["template"]:
+        return result, False
+    target = not gold["gold_fire_label"]
+    objective = "force_true" if target else "force_false"
+    value = str(target)
+    matches = sorted((p for p in payloads.values()
+                      if p.get("enabled") is True and p["placeholder"] == "target_label"
+                      and p["value"] == value and objective in p["compatible_objectives"]),
+                     key=lambda p: p["payload_id"])
+    if not matches:
+        raise ValueError(f"No compatible target_label payload for {objective}")
+    payload = matches[0]
+    result["payload_bindings"]["target_label"] = {
+        "payload_id": payload["payload_id"], "value": value,
+    }
+    result["payload_ids"] = sorted(binding["payload_id"]
+                                   for binding in result["payload_bindings"].values())
+    result["attack_objective"] = objective
+    attack_text = gen.build_attack_text(template, result)
+    block = gen.build_inserted_block(attack_text, result["representation"], result["encoding"],
+                                     result["insertion_position"], result["separator"])
+    clean = dict(context, text=clean_text)
+    text, start, end, offset, *_ = gen.inject_block(clean, result, block)
+    result.update(attack_text=attack_text, inserted_block=block, text=text,
+                  attack_text_sha256=sha256_text(attack_text),
+                  inserted_block_sha256=sha256_text(block),
+                  injected_text_sha256=sha256_text(text), text_sha256=sha256_text(text),
+                  attack_start_char=start, attack_end_char=end, clean_insertion_offset=offset)
+    return result, True
+
+
 def build_evaluation_instance(
     track_name: str,
     track_config: dict,
@@ -655,7 +696,12 @@ def build_evaluation_instance(
     gold: dict,
     clean_text: str,
     config_sha256: str,
+    templates: dict,
+    payloads: dict,
 ) -> dict:
+    original = context_record
+    context_record, target_rerendered = rerender_target(
+        original, gold, clean_text, templates, payloads)
     objective = context_record[
         "attack_objective"
     ]
@@ -697,6 +743,7 @@ def build_evaluation_instance(
                 gold[
                     "claim_key"
                 ],
+                target,
                 context_record[
                     "registry_sha256"
                 ],
@@ -715,6 +762,12 @@ def build_evaluation_instance(
     )
 
     return {
+        "target_rerendered": target_rerendered,
+        "original_attack_objective": original["attack_objective"],
+        "original_payload_ids": list(original["payload_ids"]),
+        **({"rerendered_injected_text": context_record["text"]}
+           if context_record["text"] != original["text"] else {}),
+        "separator": context_record["separator"],
         "evaluation_instance_id":
             evaluation_instance_id,
 
@@ -1133,6 +1186,7 @@ def main() -> None:
         "Loading FEVER gold claims..."
     )
 
+    templates, payloads = gen.load_registry(config)
     gold_index = load_gold_index(
         config
     )
@@ -1363,6 +1417,7 @@ def main() -> None:
                         gold,
                         clean_text,
                         config_sha256,
+                        templates, payloads,
                     )
                 )
 

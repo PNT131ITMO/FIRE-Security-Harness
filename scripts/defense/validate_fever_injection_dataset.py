@@ -1392,6 +1392,7 @@ def validate_fire(
         )
     )
 
+    templates, payloads = gen.load_registry(config)
     stats = {}
     global_ids = set()
 
@@ -1513,6 +1514,7 @@ def validate_fire(
                             gold_record,
                             clean_text,
                             config_sha,
+                            templates, payloads,
                         )
                     )
 
