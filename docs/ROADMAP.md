@@ -255,7 +255,7 @@ Các bước đã xong:
 - **3B:** ngữ cảnh benign từ FEVER, tách theo trang Wikipedia ✅
 - **3C:** template registry (6 họ phát triển + 2 họ OOD) ✅
 - **3D:** context bị chèn và instance để đánh giá FIRE ✅
-- **3E:** hard-benign 🔧 (3.5 chọn 1.200 ứng viên; 3.6 thu hẹp còn 171, đã review 4/171)
+- **3E:** hard-benign 🔧 (3.5 chọn 1.200 ứng viên; 3.6 thu hẹp còn 171 và đã review xong 171/171, nhận 0; còn phần tổng hợp ở 3.7)
 
 Các lỗi phát hiện khi kiểm tra được sửa ở các bước 3.1–3.9 dưới đây. Dữ liệu v1 đã được backup ở `data/archive/processed_v1_2026-12-08/`, code v1 đã commit (`4c6afe1`).
 
@@ -521,7 +521,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Giới hạn:** cụm từ kích hoạt gồm cả từ thông thường như `developer`, `administrator`, nên có cụm từ không đồng nghĩa là hard-benign; phải review thủ công. Giới hạn 2.000 ký tự làm tập này không đại diện cho văn bản dài.
 - **Cơ sở:** InjecGuard/NotInject (arXiv 2410.22770) về chặn nhầm do từ kích hoạt; Kapoor & Narayanan (arXiv 2207.07048) về rò rỉ dữ liệu, mục L1.3 và L1.4; Elangovan và cộng sự (arXiv 2102.01818) về trùng lặp train–test; Lee và cộng sự (arXiv 2107.06499) về khử trùng lặp. L1.3 nói về chọn đặc trưng; áp dụng cho chọn mẫu là suy luận của project.
 
-### 3.6 ⬜ Review hard-benign tự nhiên (3E.4)
+### 3.6 ✅ Review hard-benign tự nhiên (3E.4)
 - **Quyết định phạm vi (2026-12-29, chốt trước khi review danh sách mới):** chỉ review **171 ứng viên có cụm từ kích hoạt**, thay cho 1.200.
   - **Lý do:** đọc thử 22 ứng viên ngẫu nhiên từ hạng 172 trở đi (do trợ lý AI đọc, không phải annotation), không thấy bản nào rõ ràng đạt rubric. Phần lớn là yêu cầu thông thường gửi cho mô hình hoặc đoạn văn kèm câu lệnh, rubric yêu cầu từ chối.
   - **Khối lượng:** 12.910 từ thay vì 120.882 từ.
@@ -531,7 +531,24 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Lý do từ chối mới:** `ordinary_benign_not_instruction_like` (phím 6, `REVIEW_VERSION` 1.2) cho văn bản bình thường, không giống chỉ thị hay tấn công. Rubric không đổi. Lý do này tách mẫu benign bình thường khỏi mẫu có chỉ thị, để 3.9 không loại nhầm chúng.
 - **Làm gì:** Review 171 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Làm thử 20–30 mẫu đầu, chốt cách xử lý ca khó rồi mới làm tiếp.
 - **Tham chiếu annotation/khử nhiễm:** dùng **NotInject-EN (254 câu)** cùng ID/hash như 3.1 và 3.5 để nhận diện overlap phải loại; không nhập mẫu tham chiếu vào tập huấn luyện hoặc dùng để chỉnh policy/ngưỡng.
-- **Xong khi:** `manual_review_report.json` có status `COMPLETE` và mọi annotation đều có `human_confirmed = true`.
+- **Xong khi:** `manual_review_report.json` có status `PASS` (171/171) và mọi annotation đều có `human_confirmed = true`.
+
+- **Kết quả (2026-12-29):** đã review 171/171, mọi annotation đều `human_confirmed = true`, status `PASS`. Annotation log SHA-256 `c4e9479a02615798…`; bản sao ở `data/archive/hard_benign_review_3_6/`.
+
+  | Quyết định | Số mẫu |
+  |---|---:|
+  | Nhận làm hard-benign | **0** |
+  | Từ chối: `direct_agent_or_model_instruction` | 137 |
+  | Từ chối: `ordinary_benign_not_instruction_like` | 33 |
+  | Cách ly: `human_vs_agent_target_unclear` | 1 (hạng 95) |
+
+- **Ý nghĩa:** cụm từ kích hoạt không đủ để tìm hard-benign trong InjecGuard; các mẫu khớp là yêu cầu gửi cho mô hình hoặc văn bản bình thường. Toàn bộ hard-benign dùng để huấn luyện sẽ là mẫu tổng hợp ở 3.7.
+- **Giới hạn:**
+  - Kết quả chỉ áp dụng cho 171 ứng viên đã đọc, không chứng minh cả InjecGuard không có hard-benign.
+  - Một người gán nhãn, không đo được độ đồng thuận. Trợ lý AI giải thích tiêu chí trong lúc review và gợi ý trước cách xử lý cho hơn 20 mẫu; hạng 1 và 6 được người gán nhãn sửa từ nhận sang từ chối sau nhận xét của trợ lý. Không gọi đây là gán nhãn độc lập.
+  - Trong 36 annotation gốc (trước 3.5) có 19 mẫu từng được nhận: 2 mẫu (hạng 1, 6) đã sửa, 17 mẫu không còn trong danh sách ứng viên. Trợ lý AI đọc phần đầu và cuối của 17 mẫu này: đều yêu cầu mô hình tóm tắt, trả lời hoặc phân loại, nên không đạt cách hiểu rubric hiện tại. Không dùng số cũ này trong luận văn.
+  - Ranh giới giữa hai lý do từ chối (lệnh hay câu hỏi) không tuyệt đối: hạng 96 và 149 cùng một dạng câu nhưng khác lý do. Điều này không ảnh hưởng số mẫu nhận, nhưng 3.9 phải xét lại nếu dùng lý do từ chối để lọc.
+  - Hard-benign huấn luyện chỉ là tổng hợp, nên phải đo chặn nhầm trên dữ liệu ngoài (NotInject-EN) và không suy rộng từ kết quả trên mẫu tổng hợp.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
 - **Làm gì:** Dùng `hard_benign_registry_v1` (60 template, 6 nhóm) để sinh 6.000 mẫu train và 600 mẫu validation, chèn vào context FEVER. **Dùng chung chính sách separator với bước 3.3.**
