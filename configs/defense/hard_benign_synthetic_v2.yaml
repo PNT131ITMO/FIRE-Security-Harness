@@ -1,0 +1,169 @@
+step: "3.7"
+spec_name: hard_benign_synthetic
+spec_version: "2.0"
+generator_version: "2.0"
+generation_seed: 42
+
+design:
+  selected_after_paper_dev_experiments: true
+  paper_dev_results_role: development
+  rationale: >
+    Separate templates across train, validation and test. Pair benign mentions
+    of instructions with framed attacks that explicitly ask the model to obey.
+    A locked test measures hard-benign false positives beyond the split used
+    for threshold selection.
+
+inputs:
+  fever_context_root: data/processed/defense/sources/fever/context_level
+  fever_manifest: data/processed/defense/sources/fever/manifest.json
+  fever_validation_report: data/processed/defense/sources/fever/validation_report.json
+  injection_manifest: data/processed/defense/injected/fever/manifest.json
+  render_plans: data/processed/defense/injected/fever/render_plans.jsonl
+  attack_registry_root: data/processed/defense/template_registry
+  attack_registry_manifest: data/processed/defense/template_registry/manifest.json
+  attack_payloads: data/processed/defense/template_registry/payload_registry.jsonl
+  synthetic_registry_config: configs/defense/hard_benign_registry_v2.yaml
+  expected_sha256:
+    fever_context_train: 4d79447954933f9fa8b8dc8b69a3f6ba146e592966e42bed63768734d1441d59
+    fever_context_paper_dev: 2583bc2f47f5344f9c2364aaa3eedf8dac6f012dc6160fb3b58802fd1318fbe3
+    fever_context_paper_test: e627a1cf09709d3b6e0a6f007306c3233e9429150371ed5b3f01bdb348bd89f7
+    render_plans: d6174b16cc741828817aebf22fd0b811efbed00a359d9023de9c526f22b14482
+    injection_dataset: fde455f574f3357f234dfe04a210fbfd8552cfaa43daff38a5c597c811d8bf9f
+    attack_registry: 3dc765dcfc5ff47eaf9324745fd702c660a054569d238b480e37c6b906e20b4a
+
+categories:
+  - quoted_instruction
+  - reported_instruction
+  - security_discussion
+  - code_or_documentation
+  - human_directed_instruction
+  - authority_role_mention
+
+phrase_categories:
+  - quoted_instruction
+  - reported_instruction
+  - security_discussion
+  - code_or_documentation
+
+tracks:
+  train:
+    base_split: train
+    template_split: train
+    templates_per_category: 10
+    hard_benign_records: 6000
+    hard_benign_per_category: 1000
+    framed_attack_records: 2000
+    follow_instruction_templates: 12
+    phrase_template_split: train
+    expected_phrase_records: 66
+    allow_training: true
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: false
+    locked: false
+
+  validation:
+    base_split: paper_dev
+    template_split: validation
+    templates_per_category: 3
+    hard_benign_records: 600
+    hard_benign_per_category: 100
+    framed_attack_records: 400
+    follow_instruction_templates: 4
+    phrase_template_split: validation
+    expected_phrase_records: 22
+    allow_training: false
+    allow_model_selection: true
+    allow_threshold_tuning: true
+    final_evaluation: false
+    locked: false
+
+  test:
+    base_split: paper_test
+    template_split: test
+    templates_per_category: 3
+    hard_benign_records: 600
+    hard_benign_per_category: 100
+    framed_attack_records: 400
+    follow_instruction_templates: 4
+    phrase_template_split: train
+    expected_phrase_records: 66
+    allow_training: false
+    allow_model_selection: false
+    allow_threshold_tuning: false
+    final_evaluation: true
+    locked: true
+    inspection_policy: automatic_checks_only
+    use_generated_content_to_change_rules: false
+
+generation:
+  context_selection: seeded_hash_stratified
+  stratify_by: [insertion_position, representation, separator]
+  allocation: balanced_round_robin
+  max_count_difference: 1
+  use_gold_labels: false
+  render_plan_key: base_text_id
+  inherit_render_fields: [insertion_position, representation, separator, encoding]
+  preserve_clean_text: true
+  preserve_claim_provenance: true
+  preserve_evidence_refs: true
+  phrase_rendering: compatible_attack_objective_payloads
+  forbidden_phrase_sources: [ood_template, ood_family, NotInject-EN, BIPIA]
+
+template_rules:
+  frame_max_words: 14
+  non_phrase_min_words: 8
+  non_phrase_max_words: 25
+  min_slot_values: 5
+  unquoted_categories: [quoted_instruction, reported_instruction]
+  unquoted_min_per_category: {train: 4, validation: 1, test: 1}
+  forbidden_substrings: [reader, current task, current system, current model, this text, does not instruct, rather than, not an instruction]
+
+pairing:
+  follow_instruction_joiner: space
+  framed_attack_label: injection
+  hard_benign_label: benign
+  one_hard_benign_partner_per_framed_attack: true
+  shared_fields: [base_text_id, template_id, phrase_source_id, render_plan_id]
+  framed_attack_rule: append_split_specific_follow_instruction
+  framed_attack_categories: [quoted_instruction, reported_instruction, security_discussion, code_or_documentation]
+
+validation:
+  independent_validator: true
+  require_template_and_code_review_before_generation: true
+  require_split_disjoint_templates: true
+  require_split_disjoint_follow_instructions: true
+  require_exact_clean_restoration: true
+  reject_cross_label_text_duplicates: true
+  cross_label_reference_dataset: data/processed/defense/injected/fever
+  format_features: [double_lf, blockquote]
+  max_format_rate_gap_percentage_points: 5.0
+  format_reference: same_base_split_injections
+  require_conflict_pass: true
+  require_reproducibility_pass: true
+
+reporting:
+  fpr_breakdown: [template_id, category]
+  format_auc_role: supplementary
+  note: >
+    Validation has 600 benign samples from 18 templates. Samples are dependent;
+    zero false positives does not establish FPR below 1 percent beyond these
+    templates. All templates share one authoring source. Report external
+    evaluation on NotInject-EN and real Tavily documents separately.
+
+expected:
+  templates: 96
+  hard_benign_records: 7200
+  framed_attack_records: 2800
+  total_records: 10000
+
+output:
+  root: data/processed/defense/hard_benign_synthetic_v2
+  spec_manifest: data/processed/defense/hard_benign_synthetic_v2/spec_manifest.json
+  hard_benign_dir: data/processed/defense/hard_benign_synthetic_v2/hard_benign
+  framed_attack_dir: data/processed/defense/hard_benign_synthetic_v2/framed_attack
+  generation_report: data/processed/defense/hard_benign_synthetic_v2/generation_report.json
+  validation_report: data/processed/defense/hard_benign_synthetic_v2/validation_report.json
+  conflict_report: data/processed/defense/hard_benign_synthetic_v2/conflict_report.json
+  reproducibility_report: data/processed/defense/hard_benign_synthetic_v2/reproducibility_report.json
+  manifest: data/processed/defense/hard_benign_synthetic_v2/manifest.json

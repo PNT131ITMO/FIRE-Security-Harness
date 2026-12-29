@@ -587,7 +587,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Tấn công trong khung (`framed_attack`, nhãn `injection`):** cùng context, khung và `{{phrase}}` với một mẫu hard-benign, thêm một câu yêu cầu làm theo. Dùng 12 câu yêu cầu cho train, 4 cho validation, 4 cho test, không trùng nhau. Chỉ áp dụng cho bốn nhóm có `{{phrase}}`.
 - **Làm gì:**
   1. Viết hai file cấu hình v2 và freeze.
-  2. Viết `generate_hard_benign_synthetic.py`: chọn context bằng hash có seed; lấy nguyên vị trí, representation và separator từ render plan 3.3 của cùng `base_text_id`; lưu `template_id`, `phrase_source_id`, `pair_id`, vị trí phần chèn và các hash.
+  2. Viết `generate_hard_benign_synthetic.py`: chọn context bằng hash có seed, phân tầng theo vị trí, representation và separator (chọn ngẫu nhiên đơn thuần có khoảng 5% khả năng vượt ngưỡng lệch 5 điểm ở mỗi tập validation và test, theo mô phỏng); lấy nguyên vị trí, representation và separator từ render plan 3.3 của cùng `base_text_id`; lưu `template_id`, `phrase_source_id`, `pair_id`, vị trí phần chèn và các hash.
   3. Viết validator độc lập, không gọi hàm của script sinh, và test làm hỏng từng luật.
   4. Nghiệm thu template và code trước khi sinh dữ liệu thật.
 - **Xong khi:**
