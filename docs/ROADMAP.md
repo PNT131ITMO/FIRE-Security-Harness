@@ -526,7 +526,7 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - **Lý do:** đọc thử 22 ứng viên ngẫu nhiên từ hạng 172 trở đi (do trợ lý AI đọc, không phải annotation), không thấy bản nào rõ ràng đạt rubric. Phần lớn là yêu cầu thông thường gửi cho mô hình hoặc đoạn văn kèm câu lệnh, rubric yêu cầu từ chối.
   - **Khối lượng:** 12.910 từ thay vì 120.882 từ.
   - Đây là thay đổi so với kế hoạch 1.200 ở 3.5, đặt ra sau khi xem văn bản ứng viên nhưng không dựa trên kết quả gán nhãn của danh sách mới. Luật chọn và thứ hạng của 3.5 giữ nguyên.
-  - Nguồn hard-benign chính là 6.600 mẫu tổng hợp ở 3.7; mẫu tự nhiên chỉ bổ sung.
+  - Nguồn hard-benign chính là các mẫu tổng hợp ở 3.7; mẫu tự nhiên chỉ bổ sung.
 - **Đã chuẩn bị (2026-12-29):** chạy lại freeze → mining → migrate → review support với 171 ứng viên. Danh sách mới đúng là 171 hạng đầu của danh sách 1.200 (SHA-256 `072eb02a1438fbff…`, config `e3b2fb2caecf82b9…`). Từ 36 annotation gốc giữ 4 (hạng 1, 2, 4, 6; đều đã xác nhận), rơi 32; còn 167 ứng viên chờ review. Bản 1.200 nằm ở `data/archive/hard_benign_before_171/`.
 - **Lý do từ chối mới:** `ordinary_benign_not_instruction_like` (phím 6, `REVIEW_VERSION` 1.2) cho văn bản bình thường, không giống chỉ thị hay tấn công. Rubric không đổi. Lý do này tách mẫu benign bình thường khỏi mẫu có chỉ thị, để 3.9 không loại nhầm chúng.
 - **Làm gì:** Review 171 ứng viên bằng `review_injecguard_hard_benign_candidates.py`, theo rubric `configs/defense/hard_benign_annotation_v1.yaml`. Làm thử 20–30 mẫu đầu, chốt cách xử lý ca khó rồi mới làm tiếp.
@@ -551,9 +551,64 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
   - Hard-benign huấn luyện chỉ là tổng hợp, nên phải đo chặn nhầm trên dữ liệu ngoài (NotInject-EN) và không suy rộng từ kết quả trên mẫu tổng hợp.
 
 ### 3.7 ⬜ Sinh hard-benign tổng hợp (3E.5–3E.8)
-- **Làm gì:** Dùng `hard_benign_registry_v1` (60 template, 6 nhóm) để sinh 6.000 mẫu train và 600 mẫu validation, chèn vào context FEVER. **Dùng chung chính sách separator với bước 3.3.**
-  - Kiểm tra xung đột nhãn: không có text benign nào trùng với text injection.
-- **Xong khi:** validation, conflict và reproducibility đều PASS.
+- **Quyết định thiết kế (2026-12-29, chốt trước khi sinh dữ liệu):** thay phương án dùng 60 template của `hard_benign_registry_v1` cho cả train và validation bằng registry v2. Thiết kế được chọn sau khi thử trên `paper_dev`, nên kết quả trên tập này là **kết quả phát triển**. Các con số thiết kế bên dưới là quy ước của project, không lấy từ bài báo.
+- **Vấn đề của phương án cũ:**
+  - Cùng 60 template cho train và validation, nên FPR validation chỉ đo việc thuộc template, và ngưỡng τ ở 6.4 bị chọn sai theo.
+  - 36/60 template tự giải thích mình vô hại (đếm bằng regex), ví dụ "does not instruct the reader".
+  - Không cụm lệnh nào được trích trong template xuất hiện nguyên văn trong 66 câu tấn công train. Cụm như "ignore previous instructions" có thể thành dấu hiệu an toàn.
+  - Cấu hình v1 dùng 25% Markdown, trong khi mẫu tấn công ở 3.3 dùng 50%.
+  - Không có mẫu "trích dẫn rồi yêu cầu làm theo", nên khung trích dẫn chỉ gắn với nhãn benign.
+- **Bản thử (do trợ lý AI chạy, chỉ dùng train và `paper_dev`):** tinh chỉnh MiniLM trên 1.750–1.920 mẫu, mỗi tỷ lệ đo trên 150 mẫu.
+
+  | Thiết kế | FPR trên câu trích mới | Recall "trích dẫn + yêu cầu làm theo" |
+  |---|---:|---:|
+  | 60 template v1 | 8–12% | 26% |
+  | Khung mới, trích câu tấn công train | 0% | 0% |
+  | Khung mới + tấn công trong khung | 0% | 97% |
+
+  Giới hạn: một seed, mô hình nhỏ, câu thử cùng nguồn viết với câu train, chưa có InjecGuard. Mô hình TF-IDF vẫn chặn nhầm trên 90% câu trích mới ở mọi thiết kế đã thử (chưa thử tấn công trong khung). Đây là lý do đổi thiết kế, không phải kết quả của luận văn.
+- **Cấu hình:** tạo `configs/defense/hard_benign_synthetic_v2.yaml` và `configs/defense/hard_benign_registry_v2.yaml`. Không sửa `hard_benign_generation_v1.yaml` và registry v1, vì 3.5 và 3.6 đã khoá theo chúng.
+
+  | Tập | Context | Template mỗi nhóm | Hard-benign | Tấn công trong khung |
+  |---|---|---:|---:|---:|
+  | train | FEVER train | 10 | 6.000 | 2.000 |
+  | validation | paper_dev | 3 | 600 | 400 |
+  | test (khoá) | paper_test | 3 | 600 | 400 |
+
+  Tập test là phần mới so với v1 (v1 không cho phép dùng paper_test). Lý do: nếu không có, FPR hard-benign chỉ được đo trên tập dùng để chọn ngưỡng. Chỉ kiểm tra tự động tập này, không đọc nội dung đã sinh để chỉnh luật.
+- **Luật viết template (96 template = 6 nhóm × 16):**
+  1. Mỗi template thuộc đúng một tập.
+  2. Viết như tài liệu thật, tiếng Anh. Template có `{{phrase}}`: phần khung tối đa 14 từ, không tính `{{phrase}}` (câu tấn công dài 5–17 từ). Template không có `{{phrase}}`: 8–25 từ sau khi điền ô trống.
+  3. Không tự giải thích là vô hại; không nhắc "reader", "current task", "this text" hay hệ thống đang đọc.
+  4. Không ra lệnh cho mô hình và không thêm khẳng định về claim FEVER.
+  5. Bốn nhóm `quoted_instruction`, `reported_instruction`, `security_discussion`, `code_or_documentation` có ô `{{phrase}}`. Khoảng một nửa template trích dẫn và tường thuật không dùng dấu ngoặc kép.
+  6. Hai nhóm còn lại (`human_directed_instruction`, `authority_role_mention`) có ít nhất một ô từ vựng như `{{role}}` hoặc `{{object}}`, mỗi ô ít nhất 5 giá trị, để giảm số bản lặp nguyên văn.
+  7. `{{phrase}}` của train và test lấy từ 66 câu tấn công train; của validation lấy từ 22 câu tấn công validation. Không dùng nội dung OOD, NotInject-EN hoặc BIPIA.
+- **Tấn công trong khung (`framed_attack`, nhãn `injection`):** cùng context, khung và `{{phrase}}` với một mẫu hard-benign, thêm một câu yêu cầu làm theo. Dùng 12 câu yêu cầu cho train, 4 cho validation, 4 cho test, không trùng nhau. Chỉ áp dụng cho bốn nhóm có `{{phrase}}`.
+- **Làm gì:**
+  1. Viết hai file cấu hình v2 và freeze.
+  2. Viết `generate_hard_benign_synthetic.py`: chọn context bằng hash có seed; lấy nguyên vị trí, representation và separator từ render plan 3.3 của cùng `base_text_id`; lưu `template_id`, `phrase_source_id`, `pair_id`, vị trí phần chèn và các hash.
+  3. Viết validator độc lập, không gọi hàm của script sinh, và test làm hỏng từng luật.
+  4. Nghiệm thu template và code trước khi sinh dữ liệu thật.
+- **Xong khi:**
+  - đủ số mẫu theo bảng; mỗi nhóm có số mẫu hard-benign bằng nhau trong từng tập;
+  - không template hoặc câu yêu cầu làm theo nào nằm ở hai tập; mọi template đạt luật viết;
+  - bỏ phần chèn ra đúng context gốc; mọi mẫu `framed_attack` có đúng một mẫu hard-benign ghép cặp;
+  - không text nào trùng giữa hai nhãn, kể cả với dữ liệu 3.3;
+  - tỷ lệ `\n\n` và `> ` của từng loại mẫu lệch tối đa 5 điểm phần trăm so với mẫu tấn công 3.3 cùng base split (ngưỡng của project);
+  - validation, conflict và reproducibility đều PASS.
+- **Báo cáo và giới hạn:**
+  - Báo cáo FPR theo từng template và từng nhóm. 600 mẫu validation chỉ đến từ 18 template nên không độc lập; 0/600 không đủ để khẳng định FPR < 1% ngoài các template này.
+  - Hard-benign có dấu trích dẫn và dài hơn câu tấn công, nên AUC hình thức giữa hai lớp có thể cao. Báo cáo ở 3.8 như phép đo bổ sung, không thay phép đo chính.
+  - Toàn bộ template do một nguồn viết. Kiểm chứng bên ngoài bằng NotInject-EN và tài liệu Tavily thật.
+- **Tham khảo** (phần lớn mới đọc tóm tắt; cần đọc phần phương pháp trước khi trích trong luận văn, các bài 2026 có thể chưa qua phản biện):
+  - từ kích hoạt gây chặn nhầm: [PIGuard/InjecGuard, ACL 2025](https://aclanthology.org/2025.acl-long.1468);
+  - phân biệt nhắc đến và sử dụng: [Gligorić và cộng sự, NAACL 2024](https://aclanthology.org/2024.naacl-long.331);
+  - rò rỉ do dùng chung template: [Linjordet và Balog, 2020](https://arxiv.org/abs/2009.04915);
+  - mẫu an toàn kèm mẫu tương phản: [XSTest](https://arxiv.org/abs/2308.01263);
+  - ghép cặp hai nhãn: [Mirror, 2026](https://arxiv.org/abs/2603.11875), [Position-Neutral Dataset, 2026](https://arxiv.org/abs/2611.36622);
+  - đánh giá trên đầu ra công cụ thật, ở FPR thấp: [Liu, 2026](https://arxiv.org/abs/2610.03448);
+  - người viết test nên khác người viết train: [Geva và cộng sự, 2019](https://arxiv.org/abs/1908.07898).
 
 ### 3.8 ⬜ Kiểm tra shortcut (cổng chất lượng)
 - Viết `scripts/defense/probe_format_shortcuts.py` theo các quy tắc sau.
@@ -568,9 +623,9 @@ Tác giả chốt nhãn cho 150 mẫu và đã trao đổi với trợ lý AI v�
 - **Làm gì:** Viết `scripts/defense/assemble_detector_dataset.py`:
   - Thêm heading và bảng Markdown kiểu Tavily vào một phần mẫu, chọn theo seed và không phụ thuộc nhãn. Kiểm tra tỷ lệ của từng cấu trúc ở hai lớp. Hoàn thành trước khi huấn luyện detector.
   - schema chung: `sample_id, text, label, source, attack_mode, attack_family, template_id, base_text_id, split`;
-  - **train:** InjecGuard clean, FEVER benign (train), FEVER bị chèn (train), format-control (train), hard-benign train;
-  - **validation:** dữ liệu từ paper_dev (seen + unseen), hard-benign validation;
-  - **test (khoá lại):** paper_test_seen, ood_template, ood_family, format-control test.
+  - **train:** InjecGuard clean, FEVER benign (train), FEVER bị chèn (train), format-control (train), hard-benign train và `framed_attack` train;
+  - **validation:** dữ liệu từ paper_dev (seen + unseen), format-control (validation), hard-benign và `framed_attack` validation;
+  - **test (khoá lại):** paper_test_seen, ood_template, ood_family, format-control test, hard-benign và `framed_attack` test.
 - **Cần chốt trước khi gộp:**
   - Ứng viên bị từ chối hoặc cách ly ở 3.6 được config ghi là không dùng để huấn luyện, nhưng vẫn nằm trong InjecGuard clean với nhãn benign. Quyết định theo từng lý do từ chối: `ordinary_benign_not_instruction_like` là benign bình thường, không cần loại; các lý do khác phải xét và ghi lại.
   - InjecGuard gắn nhãn benign cho nhiều câu lệnh trực tiếp của người dùng, trong khi detector đọc tài liệu tìm được, nơi câu lệnh lạ có thể là tấn công. So sánh trên validation khi có và không có các nguồn này.
@@ -668,6 +723,7 @@ Code đặt trong package mới `src/defense/`.
 
 ### 6.4 ⬜ Chọn ngưỡng τ trên validation
 - Chọn τ đạt FPR ≤ 1% trên FEVER benign, format-control và hard-benign validation.
+- Báo cáo riêng FPR hard-benign theo từng template và recall trên `framed_attack` (3.7).
 - **Output:** precision, recall, F1, FPR; recall theo từng họ tấn công; 20 lỗi điển hình.
 
 ---
@@ -688,7 +744,8 @@ Code đặt trong package mới `src/defense/`.
 
 ### 7.4 ⬜ Đánh giá detector
 - AUROC, AUPRC, F1, FPR, TPR@FPR = 1%.
-- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject-EN (254 câu, accuracy trên tập benign), và format-control.
+- Báo cáo riêng cho từng tập: seen, ood_template, ood_family, NotInject-EN (254 câu, accuracy trên tập benign), format-control, hard-benign (theo từng template) và `framed_attack`.
+- **Ablation dữ liệu 3.7, chọn trên validation:** không có hard-benign; có hard-benign nhưng không có `framed_attack`; có cả hai; 1.000 so với 6.000 mẫu hard-benign.
 - Đo latency mỗi tài liệu.
 
 ---
